@@ -4,14 +4,20 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.scoreboard.Score;
+import net.minecraft.scoreboard.ScoreObjective;
+import net.minecraft.scoreboard.ScorePlayerTeam;
+import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.util.BlockPos;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.Vec3;
+import net.minecraftforge.client.event.ClientChatReceivedEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 public class CompassTracker {
@@ -60,6 +66,7 @@ public class CompassTracker {
     private long lastHandledMs = 0L;
 
     private Ray2D firstRay = null;
+    private int tickCounter = 0;
 
     public CompassTracker(McQueenConfig config) {
         this.config = config;
@@ -127,6 +134,24 @@ public class CompassTracker {
     }
 
     @SubscribeEvent
+    public void onChat(ClientChatReceivedEvent event) {
+        if (event.type == 2 || event.message == null) return;
+        String clean = EnumChatFormatting.getTextWithoutFormattingCodes(
+                event.message.getUnformattedText()
+        ).toLowerCase();
+
+        if (clean.contains("the compass is pointing to the closest structure")) {
+            long now = System.currentTimeMillis();
+            cooldownEndMs = now + COOLDOWN_MS;
+            listenUntilMs = now + 4500L;
+
+            if (config.debugMode) {
+                sendChat(EnumChatFormatting.GRAY + "[Debug] Server confirmed compass use - 20s timer started.");
+            }
+        }
+    }
+
+    @SubscribeEvent
     public void onPlayerInteract(PlayerInteractEvent event) {
         if (event.world == null || !event.world.isRemote) return;
         Minecraft mc = Minecraft.getMinecraft();
@@ -143,12 +168,8 @@ public class CompassTracker {
             lastCompassClickMs = now;
             listenUntilMs = now + 4500L;
 
-            if (now >= cooldownEndMs) {
-                cooldownEndMs = now + COOLDOWN_MS;
-            }
-
             if (config.debugMode) {
-                sendChat(EnumChatFormatting.GRAY + "[Debug] Wishing Compass clicked - waiting for needle target...");
+                sendChat(EnumChatFormatting.GRAY + "[Debug] Wishing Compass clicked - waiting for server confirmation...");
             }
         }
     }
@@ -162,6 +183,12 @@ public class CompassTracker {
                 onSpawnPacket(currentSpawn.getX(), currentSpawn.getY(), currentSpawn.getZ(), "WorldSpawn");
             }
             lastWorldSpawn = currentSpawn;
+        }
+
+        tickCounter++;
+        if (tickCounter >= 10) {
+            tickCounter = 0;
+            checkArrivalRename(mc, mc.thePlayer);
         }
     }
 
@@ -193,20 +220,17 @@ public class CompassTracker {
         lastHandledMs = now;
         listenUntilMs = 0L;
 
-        if (now >= cooldownEndMs) {
-            cooldownEndMs = now + COOLDOWN_MS;
-        }
-
         if (config.twoClickMode) {
-            handleTwoClickTriangulation(mc.thePlayer, x, y, z);
+            handleTwoClickTriangulation(mc, mc.thePlayer, x, y, z);
         } else {
-            handleDirectTarget(mc.thePlayer, x, y, z);
+            handleDirectTarget(mc, mc.thePlayer, x, y, z);
         }
     }
 
-    private void handleDirectTarget(EntityPlayer player, int x, int y, int z) {
-        int safeY = (y >= 10 && y <= 200) ? y : clampInt((int) Math.floor(player.posY), 31, 188);
-        String name = guessStructureName(x, safeY, z);
+    private void handleDirectTarget(Minecraft mc, EntityPlayer player, int x, int y, int z) {
+        boolean hasRealY = (y >= 31 && y <= 190);
+        int safeY = hasRealY ? y : clampInt((int) Math.floor(player.posY), 64, 150);
+        String name = guessStructureName(mc, player, x, y, z, hasRealY);
 
         saveOrUpdateWaypoint(new Waypoint(name, x, safeY, z, false));
 
@@ -221,7 +245,7 @@ public class CompassTracker {
         }
     }
 
-    private void handleTwoClickTriangulation(EntityPlayer player, int targetX, int targetY, int targetZ) {
+    private void handleTwoClickTriangulation(Minecraft mc, EntityPlayer player, int targetX, int targetY, int targetZ) {
         double ox = player.posX;
         double oz = player.posZ;
         double vx = (targetX + 0.5) - ox;
@@ -262,9 +286,10 @@ public class CompassTracker {
 
         int ix = (int) Math.round(firstRay.ox + t * firstRay.dx);
         int iz = (int) Math.round(firstRay.oz + t * firstRay.dz);
-        int iy = (targetY >= 10 && targetY <= 200) ? targetY : clampInt((int) Math.floor(player.posY), 31, 188);
+        boolean hasRealY = (targetY >= 31 && targetY <= 190);
+        int iy = hasRealY ? targetY : clampInt((int) Math.floor(player.posY), 64, 150);
 
-        String name = guessStructureName(ix, iy, iz);
+        String name = guessStructureName(mc, player, ix, targetY, iz, hasRealY);
         saveOrUpdateWaypoint(new Waypoint(name, ix, iy, iz, false));
         firstRay = null;
 
@@ -273,6 +298,36 @@ public class CompassTracker {
                 + EnumChatFormatting.GREEN + " at "
                 + EnumChatFormatting.YELLOW + "X: " + ix + ", Y: " + iy + ", Z: " + iz
                 + EnumChatFormatting.GRAY + " (" + dist + "m)");
+    }
+
+    private void checkArrivalRename(Minecraft mc, EntityPlayer player) {
+        if (waypoints.isEmpty()) return;
+
+        String detected = getScoreboardStructureName(mc);
+        if (detected == null) return;
+
+        for (int i = 0; i < waypoints.size(); i++) {
+            Waypoint wp = waypoints.get(i);
+            if (wp.manual || wp.name.equalsIgnoreCase(detected)) continue;
+
+            double distXZ = Math.hypot(player.posX - wp.x, player.posZ - wp.z);
+            double dist3D = distance3D(player.posX, player.posY, player.posZ, wp.x, wp.y, wp.z);
+
+            boolean isGenericLabel = wp.name.equals("Divan / Bal")
+                    || wp.name.equals("Jungle Structure")
+                    || wp.name.equals("Goblin Structure");
+
+            // Rename generic labels within 75 blocks horizontally, or any compass label within 55 blocks 3D
+            if ((isGenericLabel && distXZ <= 75.0) || dist3D <= 55.0) {
+                String oldName = wp.name;
+                waypoints.set(i, new Waypoint(detected, wp.x, wp.y, wp.z, false));
+                sendChat(EnumChatFormatting.YELLOW + "Updated beacon: "
+                        + EnumChatFormatting.GRAY + oldName
+                        + EnumChatFormatting.WHITE + " -> "
+                        + EnumChatFormatting.AQUA + detected);
+                return;
+            }
+        }
     }
 
     private void saveOrUpdateWaypoint(Waypoint wp) {
@@ -285,11 +340,17 @@ public class CompassTracker {
         waypoints.add(wp);
     }
 
-    private String guessStructureName(int x, int y, int z) {
-        if (x >= 462 && x <= 564 && z >= 462 && z <= 564 && y >= 64) {
+    private String guessStructureName(Minecraft mc, EntityPlayer player, int x, int y, int z, boolean hasRealY) {
+        if (x >= 462 && x <= 564 && z >= 462 && z <= 564 && (!hasRealY || y >= 64)) {
             return "Crystal Nucleus";
         }
-        if (y < 64) {
+        if (isPlayerInMagmaFields(mc, player)) {
+            return "Khazad-dum (Bal)";
+        }
+        if (hasRealY && y < 64) {
+            if (x >= 512 && z < 512) {
+                return "Divan / Bal";
+            }
             return "Khazad-dum (Bal)";
         }
         if (x < 512 && z < 512) {
@@ -302,6 +363,61 @@ public class CompassTracker {
             return "Goblin Structure";
         }
         return "Lost Precursor City";
+    }
+
+    private List<String> getCleanScoreboardLines(Minecraft mc) {
+        List<String> lines = new ArrayList<String>();
+        if (mc == null || mc.theWorld == null) return lines;
+        Scoreboard scoreboard = mc.theWorld.getScoreboard();
+        if (scoreboard == null) return lines;
+        ScoreObjective objective = scoreboard.getObjectiveInDisplaySlot(1);
+        if (objective == null) return lines;
+        Collection<Score> scores = scoreboard.getSortedScores(objective);
+        if (scores == null) return lines;
+
+        for (Score score : scores) {
+            if (score == null || score.getPlayerName() == null) continue;
+            ScorePlayerTeam team = scoreboard.getPlayersTeam(score.getPlayerName());
+            String raw = ScorePlayerTeam.formatPlayerName(team, score.getPlayerName());
+            if (raw == null) continue;
+            String clean = EnumChatFormatting.getTextWithoutFormattingCodes(raw)
+                    .replaceAll("[^\\x20-\\x7E]", "")
+                    .toLowerCase();
+            lines.add(clean);
+        }
+        return lines;
+    }
+
+    private String getScoreboardStructureName(Minecraft mc) {
+        for (String clean : getCleanScoreboardLines(mc)) {
+            if (clean.contains("mines of divan")) return "Mines of Divan";
+            if (clean.contains("khazad")) return "Khazad-dum (Bal)";
+            if (clean.contains("jungle temple")) return "Jungle Temple";
+            if (clean.contains("goblin queen") || clean.contains("queen's den")) return "Goblin Queen's Den";
+            if (clean.contains("precursor city")) return "Lost Precursor City";
+            if (clean.contains("fairy grotto")) return "Fairy Grotto";
+            if (clean.contains("dragon") && clean.contains("lair")) return "Dragon's Lair";
+            if (clean.contains("crystal nucleus")) return "Crystal Nucleus";
+        }
+        return null;
+    }
+
+    private boolean isPlayerInMagmaFields(Minecraft mc, EntityPlayer player) {
+        for (String clean : getCleanScoreboardLines(mc)) {
+            if (clean.contains("magma fields") || clean.contains("khazad")) {
+                return true;
+            }
+            if (clean.contains("mithril deposits")
+                    || clean.contains("mines of divan")
+                    || clean.contains("precursor remnants")
+                    || clean.contains("precursor city")
+                    || clean.contains("goblin holdout")
+                    || clean.contains("goblin queen")
+                    || clean.contains("jungle")) {
+                return false;
+            }
+        }
+        return player.posY < 64.0;
     }
 
     private boolean isHoldingWishingCompass(EntityPlayer player) {
@@ -334,4 +450,4 @@ public class CompassTracker {
             ));
         }
     }
-                 }
+}
