@@ -26,16 +26,20 @@ public class McQueensMod {
 
     public static final String MODID = "mcqueensmod";
     public static final String NAME = "McQueen's mod [Fakepixel]";
-    public static final String VERSION = "2.0";
+    public static final String VERSION = "3.0";
 
     private static final String PIPELINE_HANDLER_NAME = "mcqueen_spawn_handler";
 
     public static boolean openGuiNextTick = false;
+    public static boolean openInvEditorNextTick = false;
 
     private McQueenConfig config;
     private CrystalState crystalState;
     private CompassTracker tracker;
     private HollowsUtilities utilities;
+    private RouteManager routeManager;
+    private RecipeDatabase recipeDb;
+    private InventoryOverlay inventoryOverlay;
     private BeaconRenderer beaconRenderer;
     private HudRenderer hudRenderer;
 
@@ -45,16 +49,20 @@ public class McQueensMod {
         crystalState = new CrystalState();
         tracker = new CompassTracker(config, crystalState);
         utilities = new HollowsUtilities(config, crystalState, tracker);
-        beaconRenderer = new BeaconRenderer(config, crystalState, tracker, utilities);
-        hudRenderer = new HudRenderer(config, crystalState, tracker, utilities);
+        routeManager = new RouteManager(config, crystalState);
+        recipeDb = new RecipeDatabase();
+        inventoryOverlay = new InventoryOverlay(config, recipeDb);
+        beaconRenderer = new BeaconRenderer(config, crystalState, tracker, utilities, routeManager);
+        hudRenderer = new HudRenderer(config, crystalState, tracker, utilities, routeManager);
 
         MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.register(tracker);
         MinecraftForge.EVENT_BUS.register(utilities);
         MinecraftForge.EVENT_BUS.register(beaconRenderer);
         MinecraftForge.EVENT_BUS.register(hudRenderer);
+        MinecraftForge.EVENT_BUS.register(inventoryOverlay);
 
-        ClientCommandHandler.instance.registerCommand(new MqCommand(config, tracker));
+        ClientCommandHandler.instance.registerCommand(new MqCommand(config, tracker, routeManager, recipeDb));
     }
 
     @SubscribeEvent
@@ -65,7 +73,10 @@ public class McQueensMod {
 
         if (openGuiNextTick) {
             openGuiNextTick = false;
-            mc.displayGuiScreen(new McQueenGui(config, tracker));
+            mc.displayGuiScreen(new McQueenGui(config, tracker, routeManager, recipeDb));
+        } else if (openInvEditorNextTick) {
+            openInvEditorNextTick = false;
+            mc.displayGuiScreen(new InvButtonEditorGui(null, config));
         }
 
         if (mc.theWorld == null || mc.thePlayer == null) return;
@@ -73,6 +84,7 @@ public class McQueensMod {
         ensurePacketHandler(mc);
         tracker.onClientTick(mc);
         utilities.onClientTick(mc);
+        routeManager.onClientTick(mc);
     }
 
     @SubscribeEvent
@@ -80,6 +92,7 @@ public class McQueensMod {
         if (event.world != null && event.world.isRemote) {
             tracker.onWorldUnload();
             utilities.onWorldUnload();
+            routeManager.onWorldUnload();
         }
     }
 
