@@ -11,10 +11,14 @@ public class MqCommand extends CommandBase {
 
     private final McQueenConfig config;
     private final CompassTracker tracker;
+    private final RouteManager routeManager;
+    private final RecipeDatabase recipeDb;
 
-    public MqCommand(McQueenConfig config, CompassTracker tracker) {
+    public MqCommand(McQueenConfig config, CompassTracker tracker, RouteManager routeManager, RecipeDatabase recipeDb) {
         this.config = config;
         this.tracker = tracker;
+        this.routeManager = routeManager;
+        this.recipeDb = recipeDb;
     }
 
     @Override
@@ -29,7 +33,7 @@ public class MqCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/mq [b|c|n|coords|a|t|d|s|r|help]";
+        return "/mq [b|c|n|coords|a|s|r|inv|recipes|t|d|help]";
     }
 
     @Override
@@ -76,8 +80,13 @@ public class MqCommand extends CommandBase {
             config.save();
             CompassTracker.sendChat("Debug Mode: " + (config.debugMode ? EnumChatFormatting.GREEN + "ON" : EnumChatFormatting.RED + "OFF"));
         } else if (sub.equals("s") || sub.equals("share")) {
-            String target = joinArgs(args, 1);
-            tracker.shareToChat(target);
+            tracker.shareToChat(joinArgs(args, 1));
+        } else if (sub.equals("inv") || sub.equals("buttons") || sub.equals("edit")) {
+            McQueensMod.openInvEditorNextTick = true;
+        } else if (sub.equals("recipes") || sub.equals("reloadrecipes")) {
+            recipeDb.reloadAll();
+            CompassTracker.sendChat(EnumChatFormatting.GREEN + "Reloaded " + recipeDb.getTotalCount()
+                    + " recipes (" + recipeDb.getCustomCount() + " custom JSONs from " + recipeDb.getCustomFolderPath() + ").");
         } else if (sub.equals("r") || sub.equals("route")) {
             handleRouteCommand(args);
         } else {
@@ -87,46 +96,77 @@ public class MqCommand extends CommandBase {
 
     private void handleRouteCommand(String[] args) {
         if (args.length < 2) {
-            config.routeEnabled = !config.routeEnabled;
+            config.routesRenderEnabled = !config.routesRenderEnabled;
             config.save();
-            CompassTracker.sendChat("Mining Route: " + (config.routeEnabled ? EnumChatFormatting.GREEN + "ON" : EnumChatFormatting.RED + "OFF")
-                    + EnumChatFormatting.GRAY + " (" + config.routePoints.size() + " points)");
+            CompassTracker.sendChat("Route Display: " + (config.routesRenderEnabled ? EnumChatFormatting.GREEN + "ON" : EnumChatFormatting.RED + "OFF"));
             return;
         }
+
         String action = args[1].toLowerCase();
-        if (action.equals("add") || action.equals("a")) {
-            tracker.addRoutePoint();
-        } else if (action.equals("undo") || action.equals("u") || action.equals("rem")) {
-            tracker.removeLastRoutePoint();
-        } else if (action.equals("clear") || action.equals("c")) {
-            tracker.clearRoute();
+
+        if (action.equals("start") || action.equals("rec")) {
+            RouteManager.RouteScope forced = null;
+            int nameStart = 2;
+            if (args.length >= 3) {
+                String maybeScope = args[2].toLowerCase();
+                if (maybeScope.equals("ch") || maybeScope.equals("hollows")) {
+                    forced = RouteManager.RouteScope.CRYSTAL_HOLLOWS;
+                    nameStart = 3;
+                } else if (maybeScope.equals("sb") || maybeScope.equals("skyblock")) {
+                    forced = RouteManager.RouteScope.SKYBLOCK;
+                    nameStart = 3;
+                }
+            }
+            routeManager.startRecording(joinArgs(args, nameStart), forced);
+        } else if (action.equals("stop") || action.equals("save")) {
+            routeManager.stopRecording(true);
+        } else if (action.equals("cancel") || action.equals("discard")) {
+            routeManager.stopRecording(false);
+        } else if (action.equals("pause") || action.equals("resume")) {
+            routeManager.togglePauseRecording();
+        } else if (action.equals("mark") || action.equals("add") || action.equals("stoppoint")) {
+            routeManager.markStopPoint();
+        } else if (action.equals("load")) {
+            String query = joinArgs(args, 2);
+            if (!routeManager.loadRouteByName(query)) {
+                CompassTracker.sendChat(EnumChatFormatting.RED + "No route matched '" + query + "'. Use /mq r list");
+            }
+        } else if (action.equals("unload") || action.equals("off")) {
+            routeManager.unloadRoute();
         } else if (action.equals("next") || action.equals("n")) {
-            tracker.nextRoutePoint();
-            CompassTracker.sendChat(EnumChatFormatting.AQUA + "Route jumped to point #" + (tracker.getCurrentRouteIndex() + 1));
-        } else if (action.equals("on")) {
-            config.routeEnabled = true;
-            config.save();
-            CompassTracker.sendChat("Mining Route: " + EnumChatFormatting.GREEN + "ON");
-        } else if (action.equals("off")) {
-            config.routeEnabled = false;
-            config.save();
-            CompassTracker.sendChat("Mining Route: " + EnumChatFormatting.RED + "OFF");
+            routeManager.advanceActiveNode();
+        } else if (action.equals("rev") || action.equals("reverse")) {
+            routeManager.toggleActiveReversed();
+        } else if (action.equals("list")) {
+            List<RouteManager.SavedRoute> ch = routeManager.getCrystalHollowsRoutes();
+            List<RouteManager.SavedRoute> sb = routeManager.getSkyBlockRoutes();
+            CompassTracker.sendChat(EnumChatFormatting.LIGHT_PURPLE + "CH Lobby Routes (" + ch.size() + "): " + formatRouteNames(ch));
+            CompassTracker.sendChat(EnumChatFormatting.GREEN + "SkyBlock Permanent (" + sb.size() + "): " + formatRouteNames(sb));
         } else {
-            CompassTracker.sendChat(EnumChatFormatting.YELLOW + "Usage: /mq r [add|undo|next|clear|on|off]");
+            CompassTracker.sendChat(EnumChatFormatting.YELLOW + "Usage: /mq r [start [ch|sb] <name> | stop | cancel | pause | mark | load <name> | unload | next | rev | list]");
         }
     }
 
+    private static String formatRouteNames(List<RouteManager.SavedRoute> list) {
+        if (list.isEmpty()) return EnumChatFormatting.GRAY + "None";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) sb.append(EnumChatFormatting.GRAY).append(", ");
+            sb.append(EnumChatFormatting.AQUA).append(list.get(i).name)
+                    .append(EnumChatFormatting.GRAY).append("(").append(list.get(i).nodes.size()).append(")");
+        }
+        return sb.toString();
+    }
+
     private void showHelp() {
-        CompassTracker.sendChat(EnumChatFormatting.GOLD + "--- McQueen's mod v2.0 Commands ---");
-        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq" + EnumChatFormatting.GRAY + " - Open settings & waypoint manager");
-        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq b" + EnumChatFormatting.GRAY + " - Toggle mod ON/OFF");
-        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq c" + EnumChatFormatting.GRAY + " - Clear all beacons (incl. Nucleus)");
-        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq n" + EnumChatFormatting.GRAY + " - Toggle Nucleus beacon");
-        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq coords" + EnumChatFormatting.GRAY + " - Toggle waypoint XYZ coords");
-        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq a <name>" + EnumChatFormatting.GRAY + " - Add beacon where you stand");
-        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq s [name]" + EnumChatFormatting.GRAY + " - Share spot or beacon in chat");
-        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq r [add|undo|next|clear]" + EnumChatFormatting.GRAY + " - Gemstone route");
-        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq t / /mq d" + EnumChatFormatting.GRAY + " - Test beacon / Debug logs");
+        CompassTracker.sendChat(EnumChatFormatting.GOLD + "--- McQueen's mod [Fakepixel] v3.0 ---");
+        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq" + EnumChatFormatting.GRAY + " - Open NEU-style settings panel");
+        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq inv" + EnumChatFormatting.GRAY + " - Open Inventory Button position editor");
+        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq r start [ch|sb] <name>" + EnumChatFormatting.GRAY + " - Auto-record path");
+        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq r stop / mark / load <name>" + EnumChatFormatting.GRAY + " - Manage routes");
+        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq b | c | n | coords" + EnumChatFormatting.GRAY + " - Mod / Clear / Nucleus / XYZ");
+        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq a <name> | /mq s [name]" + EnumChatFormatting.GRAY + " - Add / Share beacon");
+        CompassTracker.sendChat(EnumChatFormatting.AQUA + "/mq recipes | /mq t | /mq d" + EnumChatFormatting.GRAY + " - Reload recipes / Test / Debug");
     }
 
     private static String joinArgs(String[] args, int start) {
@@ -137,5 +177,7 @@ public class MqCommand extends CommandBase {
             sb.append(args[i]);
         }
         return sb.toString().trim();
+    }
+}String().trim();
     }
 }
