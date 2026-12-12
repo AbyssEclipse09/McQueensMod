@@ -178,6 +178,4 @@ public class MqCommand extends CommandBase {
         }
         return sb.toString().trim();
     }
-}String().trim();
-    }
 }
