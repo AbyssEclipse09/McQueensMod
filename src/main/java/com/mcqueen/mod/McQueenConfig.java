@@ -12,6 +12,7 @@ import java.util.Properties;
 
 public class McQueenConfig {
 
+    // Kept for backward compatibility with CompassTracker
     public static class RoutePoint {
         public final int x;
         public final int y;
@@ -24,11 +25,33 @@ public class McQueenConfig {
         }
     }
 
+    public static class InvButton {
+        public String label;
+        public String command;
+        public String iconItem;
+        public int relX;
+        public int relY;
+        public boolean enabled;
+
+        public InvButton(String label, String command, String iconItem, int relX, int relY, boolean enabled) {
+            this.label = label;
+            this.command = command;
+            this.iconItem = iconItem;
+            this.relX = relX;
+            this.relY = relY;
+            this.enabled = enabled;
+        }
+    }
+
     public static final String[] COLOR_NAMES = {
             "Cyan", "Green", "Gold", "Red", "Purple", "Pink", "White", "Rainbow"
     };
 
-    // Core & Visuals
+    public static final String[] INV_BTN_STYLES = {
+            "NEU Dark", "Glass", "Gold Rim"
+    };
+
+    // Core & Visuals (v2.0)
     public boolean enabled = true;
     public boolean twoClickMode = false;
     public boolean nucleusEnabled = true;
@@ -41,7 +64,7 @@ public class McQueenConfig {
     public boolean autoHideFinished = true;
     public boolean debugMode = false;
 
-    // Utilities
+    // Crystal Hollows Utilities (v2.0)
     public boolean blockScanEnabled = true;
     public boolean metalDetectorEnabled = true;
     public boolean rareMobRadarEnabled = true;
@@ -49,7 +72,7 @@ public class McQueenConfig {
     public boolean chatCoordsEnabled = true;
     public boolean routeEnabled = false;
 
-    // HUDs & Positions
+    // HUDs & Positions (v2.0)
     public boolean timerHudEnabled = true;
     public int hudX = 10;
     public int hudY = 10;
@@ -59,7 +82,26 @@ public class McQueenConfig {
     public int checklistX = 10;
     public int checklistY = 34;
 
-    // Saved Gemstone Mining Route
+    // v3.0 Route Recorder Settings
+    public boolean routesRenderEnabled = true;
+    public boolean routeShowLines = true;
+    public boolean routeLoopDefault = true;
+    public float routeRecordSpacing = 3.0F;
+
+    // v3.0 Inventory Quick Buttons
+    public boolean invButtonsEnabled = true;
+    public boolean invButtonsInChests = false;
+    public boolean invButtonGridSnap = true;
+    public int invButtonStyle = 0;
+    public final List<InvButton> invButtons = new ArrayList<InvButton>();
+
+    // v3.0 Inventory Recipe Panel
+    public boolean recipePanelEnabled = true;
+    public boolean recipePanelCollapsed = false;
+    public boolean recipePanelInChests = false;
+    public int recipePanelCols = 5;
+
+    // Legacy route list (kept empty when using v3.0 RouteManager)
     public final List<RoutePoint> routePoints = new ArrayList<RoutePoint>();
 
     private final File configFile;
@@ -84,8 +126,50 @@ public class McQueenConfig {
         save();
     }
 
+    public String getInvButtonStyleName() {
+        int idx = invButtonStyle;
+        if (idx < 0 || idx >= INV_BTN_STYLES.length) idx = 0;
+        return INV_BTN_STYLES[idx];
+    }
+
+    public void cycleInvButtonStyle() {
+        invButtonStyle = (invButtonStyle + 1) % INV_BTN_STYLES.length;
+        save();
+    }
+
+    public void cycleRecipeCols() {
+        recipePanelCols++;
+        if (recipePanelCols > 6 || recipePanelCols < 4) {
+            recipePanelCols = 4;
+        }
+        save();
+    }
+
+    public void cycleRecordSpacing() {
+        if (routeRecordSpacing < 2.4F) routeRecordSpacing = 3.0F;
+        else if (routeRecordSpacing < 4.0F) routeRecordSpacing = 5.0F;
+        else routeRecordSpacing = 2.0F;
+        save();
+    }
+
+    public void resetDefaultInvButtons() {
+        invButtons.clear();
+        // Left side of inventory (anchored relative to guiLeft / guiTop)
+        invButtons.add(new InvButton("Crystal Nucleus", "/warp cn", "minecraft:nether_star", -24, 2, true));
+        invButtons.add(new InvButton("Crystal Hollows", "/warp hollows", "minecraft:prismarine_shard", -24, 25, true));
+        invButtons.add(new InvButton("Ender Chest", "/ec", "minecraft:ender_chest", -24, 48, true));
+        invButtons.add(new InvButton("Bazaar", "/bz", "minecraft:gold_ingot", -24, 71, true));
+        invButtons.add(new InvButton("Auction House", "/ah", "minecraft:emerald", -24, 94, true));
+        invButtons.add(new InvButton("Wardrobe", "/wardrobe", "minecraft:diamond_chestplate", -24, 117, true));
+        invButtons.add(new InvButton("Pets", "/pets", "minecraft:bone", -24, 140, true));
+        // Top edge of inventory
+        invButtons.add(new InvButton("Clear Beacons", "/mq c", "minecraft:barrier", 2, -24, true));
+        invButtons.add(new InvButton("Share Coords", "/mq s", "minecraft:compass", 25, -24, true));
+    }
+
     public void load() {
         if (!configFile.exists()) {
+            resetDefaultInvButtons();
             save();
             return;
         }
@@ -100,8 +184,7 @@ public class McQueenConfig {
             nucleusEnabled = getBool(p, "nucleusEnabled", true);
             showCoords = getBool(p, "showCoords", false);
             autoColorByStructure = getBool(p, "autoColorByStructure", true);
-            beamColorIndex = getInt(p, "beamColorIndex", 0);
-            if (beamColorIndex < 0 || beamColorIndex >= COLOR_NAMES.length) beamColorIndex = 0;
+            beamColorIndex = clampInt(getInt(p, "beamColorIndex", 0), 0, COLOR_NAMES.length - 1);
             slimBeam = getBool(p, "slimBeam", true);
             tracerEnabled = getBool(p, "tracerEnabled", false);
             hideNearEnabled = getBool(p, "hideNearEnabled", true);
@@ -124,24 +207,50 @@ public class McQueenConfig {
             checklistX = getInt(p, "checklistX", 10);
             checklistY = getInt(p, "checklistY", 34);
 
-            routePoints.clear();
-            String rawRoute = p.getProperty("routePoints", "");
-            if (rawRoute != null && !rawRoute.trim().isEmpty()) {
-                String[] entries = rawRoute.split(";");
+            // v3.0 Route Settings
+            routesRenderEnabled = getBool(p, "routesRenderEnabled", true);
+            routeShowLines = getBool(p, "routeShowLines", true);
+            routeLoopDefault = getBool(p, "routeLoopDefault", true);
+            routeRecordSpacing = getFloat(p, "routeRecordSpacing", 3.0F);
+            if (routeRecordSpacing < 1.5F || routeRecordSpacing > 10.0F) routeRecordSpacing = 3.0F;
+
+            // v3.0 Inventory Buttons
+            invButtonsEnabled = getBool(p, "invButtonsEnabled", true);
+            invButtonsInChests = getBool(p, "invButtonsInChests", false);
+            invButtonGridSnap = getBool(p, "invButtonGridSnap", true);
+            invButtonStyle = clampInt(getInt(p, "invButtonStyle", 0), 0, INV_BTN_STYLES.length - 1);
+
+            invButtons.clear();
+            String rawBtns = p.getProperty("invButtons", null);
+            if (rawBtns == null) {
+                resetDefaultInvButtons();
+            } else if (!rawBtns.trim().isEmpty()) {
+                String[] entries = rawBtns.split(";;");
                 for (String entry : entries) {
-                    String[] parts = entry.trim().split(",");
-                    if (parts.length == 3) {
+                    String[] parts = entry.split("\\|", -1);
+                    if (parts.length >= 6) {
                         try {
-                            int rx = Integer.parseInt(parts[0].trim());
-                            int ry = Integer.parseInt(parts[1].trim());
-                            int rz = Integer.parseInt(parts[2].trim());
-                            routePoints.add(new RoutePoint(rx, ry, rz));
+                            String label = unescape(parts[0]);
+                            String cmd = unescape(parts[1]);
+                            String icon = unescape(parts[2]);
+                            int rx = Integer.parseInt(parts[3].trim());
+                            int ry = Integer.parseInt(parts[4].trim());
+                            boolean en = Boolean.parseBoolean(parts[5].trim());
+                            invButtons.add(new InvButton(label, cmd, icon, rx, ry, en));
                         } catch (NumberFormatException ignored) {
                         }
                     }
                 }
             }
+
+            // v3.0 Recipe Panel
+            recipePanelEnabled = getBool(p, "recipePanelEnabled", true);
+            recipePanelCollapsed = getBool(p, "recipePanelCollapsed", false);
+            recipePanelInChests = getBool(p, "recipePanelInChests", false);
+            recipePanelCols = clampInt(getInt(p, "recipePanelCols", 5), 4, 6);
+
         } catch (IOException ignored) {
+            if (invButtons.isEmpty()) resetDefaultInvButtons();
         } finally {
             if (fis != null) {
                 try {
@@ -182,18 +291,38 @@ public class McQueenConfig {
         p.setProperty("checklistX", String.valueOf(checklistX));
         p.setProperty("checklistY", String.valueOf(checklistY));
 
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < routePoints.size(); i++) {
-            RoutePoint rp = routePoints.get(i);
-            if (i > 0) sb.append(";");
-            sb.append(rp.x).append(",").append(rp.y).append(",").append(rp.z);
+        p.setProperty("routesRenderEnabled", String.valueOf(routesRenderEnabled));
+        p.setProperty("routeShowLines", String.valueOf(routeShowLines));
+        p.setProperty("routeLoopDefault", String.valueOf(routeLoopDefault));
+        p.setProperty("routeRecordSpacing", String.valueOf(routeRecordSpacing));
+
+        p.setProperty("invButtonsEnabled", String.valueOf(invButtonsEnabled));
+        p.setProperty("invButtonsInChests", String.valueOf(invButtonsInChests));
+        p.setProperty("invButtonGridSnap", String.valueOf(invButtonGridSnap));
+        p.setProperty("invButtonStyle", String.valueOf(invButtonStyle));
+
+        StringBuilder btnSb = new StringBuilder();
+        for (int i = 0; i < invButtons.size(); i++) {
+            InvButton b = invButtons.get(i);
+            if (i > 0) btnSb.append(";;");
+            btnSb.append(escape(b.label)).append("|")
+                    .append(escape(b.command)).append("|")
+                    .append(escape(b.iconItem)).append("|")
+                    .append(b.relX).append("|")
+                    .append(b.relY).append("|")
+                    .append(b.enabled);
         }
-        p.setProperty("routePoints", sb.toString());
+        p.setProperty("invButtons", btnSb.toString());
+
+        p.setProperty("recipePanelEnabled", String.valueOf(recipePanelEnabled));
+        p.setProperty("recipePanelCollapsed", String.valueOf(recipePanelCollapsed));
+        p.setProperty("recipePanelInChests", String.valueOf(recipePanelInChests));
+        p.setProperty("recipePanelCols", String.valueOf(recipePanelCols));
 
         FileOutputStream fos = null;
         try {
             fos = new FileOutputStream(configFile);
-            p.store(fos, "McQueen's mod [Fakepixel] v2.0 Config");
+            p.store(fos, "McQueen's mod [Fakepixel] v3.0 Config");
         } catch (IOException ignored) {
         } finally {
             if (fos != null) {
@@ -203,6 +332,15 @@ public class McQueenConfig {
                 }
             }
         }
+    }
+
+    private static String escape(String s) {
+        if (s == null) return "";
+        return s.replace("|", "/").replace(";;", " ").trim();
+    }
+
+    private static String unescape(String s) {
+        return s == null ? "" : s.trim();
     }
 
     private static boolean getBool(Properties p, String key, boolean def) {
@@ -219,4 +357,18 @@ public class McQueenConfig {
             return def;
         }
     }
-            }
+
+    private static float getFloat(Properties p, String key, float def) {
+        String v = p.getProperty(key);
+        if (v == null) return def;
+        try {
+            return Float.parseFloat(v.trim());
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private static int clampInt(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
+    }
+}
