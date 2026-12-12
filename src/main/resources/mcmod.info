@@ -2,8 +2,8 @@
   {
     "modid": "mcqueensmod",
     "name": "McQueen's mod [Fakepixel]",
-    "description": "Wishing Compass tracker, ESP beacon beams, and Crystal Hollows utilities for Fakepixel SkyBlock.",
-    "version": "1.0",
+    "description": "Wishing Compass utilities for Fakepixel SkyBlock.",
+    "version": "2.0",
     "mcversion": "1.8.9",
     "url": "",
     "updateUrl": "",
