@@ -4,7 +4,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.network.NetworkManager;
 import net.minecraft.network.play.server.S05PacketSpawnPosition;
 import net.minecraft.util.BlockPos;
 import net.minecraftforge.client.ClientCommandHandler;
@@ -17,94 +17,119 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.common.network.FMLNetworkEvent;
 
 @Mod(
-        modid = McQueensMod.MOD_ID,
-        name = "McQueen's mod [Fakepixel]",
-        version = "1.0",
-        useMetadata = true
+        modid = McQueensMod.MODID,
+        name = McQueensMod.NAME,
+        version = McQueensMod.VERSION,
+        clientSideOnly = true
 )
 public class McQueensMod {
-    public static final String MOD_ID = "mcqueensmod";
 
-    public static McQueenConfig config;
-    public static CompassTracker tracker;
-    private static GuiScreen pendingGui = null;
+    public static final String MODID = "mcqueensmod";
+    public static final String NAME = "McQueen's mod [Fakepixel]";
+    public static final String VERSION = "2.0";
 
-    public static void openGui(GuiScreen gui) {
-        pendingGui = gui;
-    }
+    private static final String PIPELINE_HANDLER_NAME = "mcqueen_spawn_handler";
+
+    public static boolean openGuiNextTick = false;
+
+    private McQueenConfig config;
+    private CrystalState crystalState;
+    private CompassTracker tracker;
+    private HollowsUtilities utilities;
+    private BeaconRenderer beaconRenderer;
+    private HudRenderer hudRenderer;
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         config = new McQueenConfig();
-        config.load();
-
-        tracker = new CompassTracker(config);
-        BeaconRenderer renderer = new BeaconRenderer(config, tracker);
+        crystalState = new CrystalState();
+        tracker = new CompassTracker(config, crystalState);
+        utilities = new HollowsUtilities(config, crystalState, tracker);
+        beaconRenderer = new BeaconRenderer(config, crystalState, tracker, utilities);
+        hudRenderer = new HudRenderer(config, crystalState, tracker, utilities);
 
         MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.register(tracker);
-        MinecraftForge.EVENT_BUS.register(renderer);
-        ClientCommandHandler.instance.registerCommand(new MqCommand(config, tracker));
-    }
+        MinecraftForge.EVENT_BUS.register(utilities);
+        MinecraftForge.EVENT_BUS.register(beaconRenderer);
+        MinecraftForge.EVENT_BUS.register(hudRenderer);
 
-    @SubscribeEvent
-    public void onServerConnect(FMLNetworkEvent.ClientConnectedToServerEvent event) {
-        if (event.manager == null || event.manager.channel() == null) return;
-        ChannelPipeline pipeline = event.manager.channel().pipeline();
-        if (pipeline.get("mcqueen_compass_listener") == null) {
-            pipeline.addBefore("packet_handler", "mcqueen_compass_listener", new SpawnPacketHandler(tracker));
-        }
+        ClientCommandHandler.instance.registerCommand(new MqCommand(config, tracker));
     }
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null) return;
 
-        if (pendingGui != null) {
-            GuiScreen guiToOpen = pendingGui;
-            pendingGui = null;
-            mc.displayGuiScreen(guiToOpen);
+        if (openGuiNextTick) {
+            openGuiNextTick = false;
+            mc.displayGuiScreen(new McQueenGui(config, tracker));
         }
 
-        if (tracker != null) {
-            tracker.onClientTick(mc);
-        }
+        if (mc.theWorld == null || mc.thePlayer == null) return;
+
+        ensurePacketHandler(mc);
+        tracker.onClientTick(mc);
+        utilities.onClientTick(mc);
     }
 
     @SubscribeEvent
     public void onWorldUnload(WorldEvent.Unload event) {
-        if (tracker != null) {
+        if (event.world != null && event.world.isRemote) {
             tracker.onWorldUnload();
+            utilities.onWorldUnload();
+        }
+    }
+
+    @SubscribeEvent
+    public void onConnected(FMLNetworkEvent.ClientConnectedToServerEvent event) {
+        if (event.manager != null) {
+            injectPipeline(event.manager);
+        }
+    }
+
+    private void ensurePacketHandler(Minecraft mc) {
+        if (mc.getNetHandler() == null) return;
+        NetworkManager nm = mc.getNetHandler().getNetworkManager();
+        if (nm != null) {
+            injectPipeline(nm);
+        }
+    }
+
+    private void injectPipeline(NetworkManager manager) {
+        try {
+            if (manager.channel() == null) return;
+            ChannelPipeline pipeline = manager.channel().pipeline();
+            if (pipeline == null || pipeline.get(PIPELINE_HANDLER_NAME) != null) return;
+            if (pipeline.get("packet_handler") != null) {
+                pipeline.addBefore("packet_handler", PIPELINE_HANDLER_NAME, new SpawnPacketHandler(tracker));
+            }
+        } catch (Throwable ignored) {
         }
     }
 
     private static class SpawnPacketHandler extends ChannelInboundHandlerAdapter {
+
         private final CompassTracker tracker;
 
-        public SpawnPacketHandler(CompassTracker tracker) {
+        SpawnPacketHandler(CompassTracker tracker) {
             this.tracker = tracker;
         }
 
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-            try {
-                if (msg instanceof S05PacketSpawnPosition) {
-                    S05PacketSpawnPosition packet = (S05PacketSpawnPosition) msg;
-                    final BlockPos pos = packet.getSpawnPos();
-                    if (pos != null) {
-                        Minecraft mc = Minecraft.getMinecraft();
-                        if (mc != null) {
-                            mc.addScheduledTask(new Runnable() {
-                                @Override
-                                public void run() {
-                                    tracker.onSpawnPacket(pos.getX(), pos.getY(), pos.getZ(), "Packet");
-                                }
-                            });
+            if (msg instanceof S05PacketSpawnPosition) {
+                final BlockPos pos = ((S05PacketSpawnPosition) msg).getSpawnPos();
+                if (pos != null) {
+                    Minecraft.getMinecraft().addScheduledTask(new Runnable() {
+                        @Override
+                        public void run() {
+                            tracker.onSpawnPacket(pos.getX(), pos.getY(), pos.getZ(), "S05Packet");
                         }
-                    }
+                    });
                 }
-            } catch (Exception ignored) {
             }
             super.channelRead(ctx, msg);
         }
