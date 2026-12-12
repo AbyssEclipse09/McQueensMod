@@ -1,7 +1,6 @@
 package com.mcqueen.mod;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.gui.inventory.GuiInventory;
 import net.minecraft.client.renderer.GlStateManager;
@@ -22,12 +21,31 @@ import java.util.List;
 
 public class SlotLockManager {
 
+    // 1-Tap Mobile Lock Mode (toggled right from the bottom NEU toolbar padlock!)
+    private static boolean lockModeActive = false;
+
     private final McQueenConfig config;
     private int dragStartPlayerSlot = -1;
     private long lastWarnMs = 0L;
 
     public SlotLockManager(McQueenConfig config) {
         this.config = config;
+    }
+
+    public static boolean isLockModeActive() {
+        return lockModeActive;
+    }
+
+    public static void toggleLockMode() {
+        lockModeActive = !lockModeActive;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.thePlayer != null) {
+            mc.thePlayer.playSound("random.click", 0.5F, lockModeActive ? 1.35F : 0.85F);
+        }
+    }
+
+    public static void disableLockMode() {
+        lockModeActive = false;
     }
 
     public void toggleHeldSlotLock() {
@@ -42,6 +60,14 @@ public class SlotLockManager {
     }
 
     @SubscribeEvent
+    public void onInitGui(GuiScreenEvent.InitGuiEvent.Post event) {
+        if (!(event.gui instanceof GuiContainer)) {
+            lockModeActive = false;
+            dragStartPlayerSlot = -1;
+        }
+    }
+
+    @SubscribeEvent
     public void onKeyInputInWorld(InputEvent.KeyInputEvent event) {
         if (!config.enabled || !config.slotLockEnabled) return;
         Minecraft mc = Minecraft.getMinecraft();
@@ -52,9 +78,7 @@ public class SlotLockManager {
             int dropCode = mc.gameSettings.keyBindDrop.getKeyCode();
             if (Keyboard.getEventKey() == dropCode && Keyboard.getEventKeyState()) {
                 KeyBinding.setKeyBindState(dropCode, false);
-                while (mc.gameSettings.keyBindDrop.isPressed()) {
-                    // consume drop press
-                }
+                while (mc.gameSettings.keyBindDrop.isPressed()) {}
                 warnLocked(mc);
             }
         }
@@ -83,6 +107,16 @@ public class SlotLockManager {
         GlStateManager.disableLighting();
         GlStateManager.disableDepth();
 
+        // Subtle banner when 1-Tap Mobile Lock Mode is ON
+        if (lockModeActive && mc.fontRendererObj != null) {
+            String banner = EnumChatFormatting.RED + "[LOCK MODE ON] " + EnumChatFormatting.YELLOW + "Tap any slot to Lock / Unlock";
+            int bw = mc.fontRendererObj.getStringWidth(banner);
+            int bx = (gui.width - bw) / 2;
+            int by = Math.max(4, guiTop - 16);
+            InventoryOverlay.drawBorderedRect(bx - 5, by - 2, bx + bw + 5, by + 10, 0xDD281214, 0xFFFF5555);
+            mc.fontRendererObj.drawStringWithShadow(banner, bx, by, 0xFFFFFF);
+        }
+
         for (int i = 0; i < slots.size(); i++) {
             Slot s = slots.get(i);
             int pIdx = getPlayerSlotIndex(mc, s);
@@ -92,14 +126,13 @@ public class SlotLockManager {
             int sy = guiTop + s.yDisplayPosition;
 
             if (config.isSlotLocked(pIdx)) {
-                // Crisp NEU-style subtle red border + mini padlock badge
-                drawLockOverlay(sx, sy);
+                // Crisp textured padlock overlay from neu_panel.png!
+                InventoryOverlay.drawTex(mc, InventoryOverlay.TEX_PANEL, sx, sy, 0, 40, 16, 16, 256.0F, 128.0F);
             }
 
             int partner = config.getBoundPartner(pIdx);
             if (partner >= 0) {
-                // Bound indicator dot (emerald)
-                Gui.drawRect(sx + 12, sy + 1, sx + 15, sy + 4, 0xFF33FF88);
+                InventoryOverlay.drawTex(mc, InventoryOverlay.TEX_PANEL, sx, sy, 20, 40, 16, 16, 256.0F, 128.0F);
                 if (pIdx == hoveredPlayerIdx || partner == hoveredPlayerIdx) {
                     Slot partnerSlot = findSlotByPlayerIndex(mc, slots, partner);
                     if (partnerSlot != null) {
@@ -111,7 +144,6 @@ public class SlotLockManager {
             }
         }
 
-        // Live drag line while holding L to bind an inventory slot to a hotbar slot
         if (dragStartPlayerSlot >= 0) {
             Slot startSlot = findSlotByPlayerIndex(mc, slots, dragStartPlayerSlot);
             if (startSlot != null) {
@@ -145,7 +177,6 @@ public class SlotLockManager {
         Slot hovered = findHoveredSlot(gui, bounds[0], bounds[1], mouseX, mouseY);
         int pIdx = getPlayerSlotIndex(mc, hovered);
 
-        // 1. L key -> Lock (tap) or Bind (hold L + drag between inventory & hotbar)
         if (keyCode == Keyboard.KEY_L) {
             if (pressed) {
                 if (dragStartPlayerSlot < 0 && pIdx >= 0) {
@@ -182,7 +213,6 @@ public class SlotLockManager {
 
         if (!pressed) return;
 
-        // 2. Block Drop Key (Q) on locked slots inside any GUI
         if (keyCode == mc.gameSettings.keyBindDrop.getKeyCode()) {
             if (pIdx >= 0 && config.isSlotLocked(pIdx)) {
                 warnLocked(mc);
@@ -191,7 +221,6 @@ public class SlotLockManager {
             }
         }
 
-        // 3. Block Hotbar Number Keys (1-9) swapping locked slots
         if (keyCode >= Keyboard.KEY_1 && keyCode <= Keyboard.KEY_9) {
             int hotbarNum = keyCode - Keyboard.KEY_1;
             if (config.isSlotLocked(hotbarNum) || (pIdx >= 0 && config.isSlotLocked(pIdx))) {
@@ -225,9 +254,17 @@ public class SlotLockManager {
         int pIdx = getPlayerSlotIndex(mc, hovered);
         if (pIdx < 0) return;
 
+        // 1. 1-Tap Mobile Lock Mode: Tapping ANY slot toggles lock directly!
+        if (lockModeActive && btn == 0) {
+            boolean locked = config.toggleLockedSlot(pIdx);
+            mc.thePlayer.playSound("random.click", 0.5F, locked ? 1.3F : 0.85F);
+            event.setCanceled(true);
+            return;
+        }
+
         boolean shiftHeld = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
 
-        // 1. Shift-Click on a Bound Slot inside Player Inventory -> Instant Swap!
+        // 2. Shift-Click Bound Slot Swap inside Inventory
         if (btn == 0 && shiftHeld && (gui instanceof GuiInventory)) {
             int partner = config.getBoundPartner(pIdx);
             if (partner >= 0) {
@@ -243,7 +280,7 @@ public class SlotLockManager {
             }
         }
 
-        // 2. Block picking up / moving / shift-dumping a locked slot
+        // 3. Block picking up / moving locked slot
         if (config.isSlotLocked(pIdx)) {
             warnLocked(mc);
             event.setCanceled(true);
@@ -254,9 +291,7 @@ public class SlotLockManager {
         long now = System.currentTimeMillis();
         if (now - lastWarnMs > 400L) {
             lastWarnMs = now;
-            if (mc.thePlayer != null) {
-                mc.thePlayer.playSound("note.bass", 0.5F, 0.7F);
-            }
+            if (mc.thePlayer != null) mc.thePlayer.playSound("note.bass", 0.5F, 0.7F);
         }
     }
 
@@ -267,9 +302,7 @@ public class SlotLockManager {
             Slot s = slots.get(i);
             int sx = guiLeft + s.xDisplayPosition;
             int sy = guiTop + s.yDisplayPosition;
-            if (mx >= sx - 1 && mx < sx + 17 && my >= sy - 1 && my < sy + 17) {
-                return s;
-            }
+            if (mx >= sx - 1 && mx < sx + 17 && my >= sy - 1 && my < sy + 17) return s;
         }
         return null;
     }
@@ -287,19 +320,6 @@ public class SlotLockManager {
         if (slot.inventory != mc.thePlayer.inventory) return -1;
         int idx = slot.getSlotIndex();
         return (idx >= 0 && idx < 36) ? idx : -1;
-    }
-
-    private static void drawLockOverlay(int x, int y) {
-        // Subtle red corner border
-        Gui.drawRect(x, y, x + 16, y + 1, 0xCCFF4444);
-        Gui.drawRect(x, y + 15, x + 16, y + 16, 0xCCFF4444);
-        Gui.drawRect(x, y, x + 1, y + 16, 0xCCFF4444);
-        Gui.drawRect(x + 15, y, x + 16, y + 16, 0xCCFF4444);
-        // Tiny pixel padlock in top-left corner
-        Gui.drawRect(x + 2, y + 1, x + 5, y + 2, 0xFFFFD84D);
-        Gui.drawRect(x + 2, y + 2, x + 3, y + 3, 0xFFFFD84D);
-        Gui.drawRect(x + 4, y + 2, x + 5, y + 3, 0xFFFFD84D);
-        Gui.drawRect(x + 1, y + 3, x + 6, y + 6, 0xFFFFB733);
     }
 
     private static void draw2DLine(int x1, int y1, int x2, int y2, float r, float g, float b, float a, float width) {

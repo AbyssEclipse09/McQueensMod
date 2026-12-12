@@ -63,6 +63,9 @@ public class RecipePopupGui extends GuiScreen {
     private Map<String, Integer> rawMaterials;
 
     private int panelX, panelY, panelW, panelH;
+    // Cached NPC waypoint button bounds
+    private int wpBtnX, wpBtnY, wpBtnW, wpBtnH;
+    private RecipeDatabase.NpcOffer activeNpcOfferForBtn = null;
 
     public RecipePopupGui(GuiScreen parentScreen, McQueenConfig config, RecipeDatabase db, RecipeDatabase.RecipeEntry entry, boolean openUses) {
         this.parentScreen = parentScreen;
@@ -80,12 +83,7 @@ public class RecipePopupGui extends GuiScreen {
         this.currentUses = db.getUsesFor(entry);
         this.recipeVariantIdx = 0;
         this.usesPage = 0;
-
-        if (openUses) {
-            this.showUsesTab = true;
-        } else {
-            this.showUsesTab = entry.recipes.isEmpty() && !this.currentUses.isEmpty() && openUses;
-        }
+        this.showUsesTab = openUses;
         recalcRawMaterials();
     }
 
@@ -95,8 +93,8 @@ public class RecipePopupGui extends GuiScreen {
 
     @Override
     public void initGui() {
-        panelW = Math.min(360, this.width - 18);
-        panelH = Math.min(222, this.height - 18);
+        panelW = Math.min(368, this.width - 16);
+        panelH = Math.min(226, this.height - 16);
         panelX = (this.width - panelW) / 2;
         panelY = (this.height - panelH) / 2;
     }
@@ -105,84 +103,91 @@ public class RecipePopupGui extends GuiScreen {
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         drawRect(0, 0, this.width, this.height, 0x88000000);
 
-        // NEF/NEU Matte Charcoal Frame
-        InventoryOverlay.drawBorderedRect(panelX, panelY, panelX + panelW, panelY + panelH, 0xF519191E, 0xFF3A3A44);
-        drawRect(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + 28, 0xFF202027);
-        drawRect(panelX + 1, panelY + 28, panelX + panelW - 1, panelY + 29, 0xFF34343F);
+        // Authentic Textured NEU Recipe Frame from neu_recipe_gui.png (256x176 scaled cleanly!)
+        InventoryOverlay.drawTexScaled(this.mc, InventoryOverlay.TEX_RECIPE,
+                panelX, panelY, 0, 0, 256, 176, panelW, panelH, 256.0F, 256.0F);
 
-        // Title icon & display name
-        renderItemCentered(current.getIconStack(), panelX + 6, panelY + 4, 20, "");
-        String titleTrim = trimToWidth(current.displayName, panelW - 150);
-        this.fontRendererObj.drawStringWithShadow(titleTrim, panelX + 30, panelY + 6, 0xFFFFFF);
+        // Header Item Icon + Name
+        renderItemCentered(current.getIconStack(), panelX + 7, panelY + 5, 20, "");
+        String titleTrim = trimToWidth(current.displayName, panelW - 186);
+        this.fontRendererObj.drawStringWithShadow(titleTrim, panelX + 31, panelY + 7, 0xFFFFFF);
 
-        String meta = EnumChatFormatting.GRAY + current.rarity + " " + current.category
-                + EnumChatFormatting.DARK_GRAY + " [" + current.id + "]";
-        this.fontRendererObj.drawStringWithShadow(trimToWidth(meta, panelW - 150), panelX + 30, panelY + 16, 0xAAAAAA);
+        String meta = EnumChatFormatting.GRAY + current.rarity + " " + current.category;
+        this.fontRendererObj.drawStringWithShadow(trimToWidth(meta, panelW - 186), panelX + 31, panelY + 17, 0xAAAAAA);
 
-        // Top-right buttons: [X], [★], [< Back]
-        int closeX = panelX + panelW - 21;
-        int topBtnY = panelY + 6;
-        boolean hovClose = inRect(mouseX, mouseY, closeX, topBtnY, 16, 16);
-        InventoryOverlay.drawBorderedRect(closeX, topBtnY, closeX + 16, topBtnY + 16, hovClose ? 0xFF8C2A2A : 0xFF282832, 0xFF454554);
-        this.drawCenteredString(this.fontRendererObj, "X", closeX + 8, topBtnY + 4, 0xFFFFFF);
+        // Top-right Action Buttons: [X] [★ Fav] [Pin HUD] [< Back]
+        int topY = panelY + 6;
+        int closeX = panelX + panelW - 22;
+        boolean hovClose = inRect(mouseX, mouseY, closeX, topY, 16, 16);
+        InventoryOverlay.drawBorderedRect(closeX, topY, closeX + 16, topY + 16, hovClose ? 0xFF8C2A2A : 0xFF282832, 0xFF454554);
+        this.drawCenteredString(this.fontRendererObj, "X", closeX + 8, topY + 4, 0xFFFFFF);
 
         boolean isFav = config != null && config.isFavoriteItem(current.id);
         int favX = closeX - 20;
-        boolean hovFav = inRect(mouseX, mouseY, favX, topBtnY, 16, 16);
-        InventoryOverlay.drawBorderedRect(favX, topBtnY, favX + 16, topBtnY + 16, hovFav ? 0xFF3A3A48 : 0xFF282832, isFav ? 0xFFFFC833 : 0xFF454554);
-        this.drawCenteredString(this.fontRendererObj, (isFav ? EnumChatFormatting.GOLD : EnumChatFormatting.GRAY) + "*", favX + 8, topBtnY + 4, 0xFFFFFF);
+        boolean hovFav = inRect(mouseX, mouseY, favX, topY, 16, 16);
+        InventoryOverlay.drawBorderedRect(favX, topY, favX + 16, topY + 16, hovFav ? 0xFF3A3A48 : 0xFF282832, isFav ? 0xFFFFC833 : 0xFF454554);
+        InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_TOOLBAR, favX + 2, topY + 2, isFav ? 112 : 96, 44, 12, 12, 256.0F, 64.0F);
+
+        boolean isPinned = config != null && config.isRecipePinned(current.id);
+        int pinX = favX - 48;
+        boolean hovPin = inRect(mouseX, mouseY, pinX, topY, 44, 16);
+        InventoryOverlay.drawBorderedRect(pinX, topY, pinX + 44, topY + 16,
+                isPinned ? 0xFF1F4E35 : (hovPin ? 0xFF323240 : 0xFF262630),
+                isPinned ? 0xFF44EE88 : 0xFF454554);
+        InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_TOOLBAR, pinX + 2, topY + 2, 128, 44, 12, 12, 256.0F, 64.0F);
+        this.fontRendererObj.drawStringWithShadow(isPinned ? EnumChatFormatting.GREEN + "Pin" : EnumChatFormatting.GRAY + "Pin", pinX + 16, topY + 4, 0xFFFFFF);
 
         if (!history.isEmpty()) {
-            int backX = favX - 44;
-            boolean hovBack = inRect(mouseX, mouseY, backX, topBtnY, 40, 16);
-            InventoryOverlay.drawBorderedRect(backX, topBtnY, backX + 40, topBtnY + 16, hovBack ? 0xFF343442 : 0xFF282832, 0xFF454554);
-            this.drawCenteredString(this.fontRendererObj, EnumChatFormatting.AQUA + "< Back", backX + 20, topBtnY + 4, 0xFFFFFF);
+            int backX = pinX - 42;
+            boolean hovBack = inRect(mouseX, mouseY, backX, topY, 38, 16);
+            InventoryOverlay.drawBorderedRect(backX, topY, backX + 38, topY + 16, hovBack ? 0xFF343442 : 0xFF262630, 0xFF454554);
+            this.drawCenteredString(this.fontRendererObj, EnumChatFormatting.AQUA + "< Back", backX + 19, topY + 4, 0xFFFFFF);
         }
 
-        // Mode Tabs: [Recipe (N)]  |  [Uses (M)]
-        int tabY = panelY + 34;
+        // Tabs Row: [Recipe (N)]  |  [Uses (M)]  + Variant Switcher (< 1/3 >)
+        int tabY = panelY + 36;
         int recTabW = 86;
         int useTabW = 86;
-        boolean hovRecTab = inRect(mouseX, mouseY, panelX + 10, tabY, recTabW, 16);
-        boolean hovUseTab = inRect(mouseX, mouseY, panelX + 100, tabY, useTabW, 16);
+        boolean hovRecTab = inRect(mouseX, mouseY, panelX + 12, tabY, recTabW, 16);
+        boolean hovUseTab = inRect(mouseX, mouseY, panelX + 102, tabY, useTabW, 16);
 
-        InventoryOverlay.drawBorderedRect(panelX + 10, tabY, panelX + 10 + recTabW, tabY + 16,
-                !showUsesTab ? 0xFF273447 : (hovRecTab ? 0xFF25252E : 0xFF1D1D24),
+        InventoryOverlay.drawBorderedRect(panelX + 12, tabY, panelX + 12 + recTabW, tabY + 16,
+                !showUsesTab ? 0xFF263548 : (hovRecTab ? 0xFF25252E : 0xFF1D1D24),
                 !showUsesTab ? 0xFF55CCFF : 0xFF363642);
         this.drawCenteredString(this.fontRendererObj,
                 (!showUsesTab ? EnumChatFormatting.AQUA : EnumChatFormatting.GRAY) + "Recipe (" + current.recipes.size() + ")",
-                panelX + 10 + recTabW / 2, tabY + 4, 0xFFFFFF);
+                panelX + 12 + recTabW / 2, tabY + 4, 0xFFFFFF);
 
-        InventoryOverlay.drawBorderedRect(panelX + 100, tabY, panelX + 100 + useTabW, tabY + 16,
-                showUsesTab ? 0xFF2B3B2E : (hovUseTab ? 0xFF25252E : 0xFF1D1D24),
+        InventoryOverlay.drawBorderedRect(panelX + 102, tabY, panelX + 102 + useTabW, tabY + 16,
+                showUsesTab ? 0xFF233B2C : (hovUseTab ? 0xFF25252E : 0xFF1D1D24),
                 showUsesTab ? 0xFF55FF88 : 0xFF363642);
         this.drawCenteredString(this.fontRendererObj,
                 (showUsesTab ? EnumChatFormatting.GREEN : EnumChatFormatting.GRAY) + "Uses (" + currentUses.size() + ")",
-                panelX + 100 + useTabW / 2, tabY + 4, 0xFFFFFF);
+                panelX + 102 + useTabW / 2, tabY + 4, 0xFFFFFF);
 
-        // Multi-recipe switcher on right of tabs if > 1 recipe
         if (!showUsesTab && current.recipes.size() > 1) {
-            int swX = panelX + panelW - 76;
+            int swX = panelX + panelW - 78;
             drawMiniBtn(swX, tabY, 16, 16, "<", mouseX, mouseY);
             drawMiniBtn(swX + 50, tabY, 16, 16, ">", mouseX, mouseY);
             String pg = (recipeVariantIdx + 1) + "/" + current.recipes.size();
             this.drawCenteredString(this.fontRendererObj, EnumChatFormatting.GRAY + pg, swX + 33, tabY + 4, 0xCCCCCC);
         }
 
-        // Body
+        // Body Content
         slotHits.clear();
-        int bodyY = tabY + 22;
+        activeNpcOfferForBtn = null;
+        int bodyY = tabY + 24;
 
         if (showUsesTab) {
-            drawUsesBody(panelX + 10, bodyY, panelW - 20, panelH - 72, mouseX, mouseY);
+            drawUsesBody(panelX + 14, bodyY, panelW - 28, panelH - 78, mouseX, mouseY);
         } else {
-            drawRecipeBody(panelX + 10, bodyY, mouseX, mouseY);
+            drawRecipeBody(panelX + 14, bodyY, mouseX, mouseY);
         }
 
-        // Footer hint
+        // Footer
         this.fontRendererObj.drawStringWithShadow(
-                EnumChatFormatting.DARK_GRAY + "L-Click: Recipe  |  R-Click: Uses  |  F: Favorite  |  ESC: Close",
-                panelX + 10, panelY + panelH - 12, 0x777777
+                EnumChatFormatting.DARK_GRAY + "L-Click: Recipe  |  R-Click: Uses  |  Pin: Track on HUD  |  ESC: Return",
+                panelX + 12, panelY + panelH - 13, 0x777777
         );
 
         // Hover Tooltip last
@@ -192,15 +197,12 @@ public class RecipePopupGui extends GuiScreen {
                 List<String> tip = new ArrayList<String>();
                 tip.add(hit.displayName);
                 if (hit.requiredCount > 0) {
-                    tip.add(EnumChatFormatting.GRAY + "Amount: " + EnumChatFormatting.YELLOW + "x" + hit.requiredCount);
+                    tip.add(EnumChatFormatting.GRAY + "Required: " + EnumChatFormatting.YELLOW + "x" + hit.requiredCount);
                 }
                 if (hit.linked != null) {
-                    if (!hit.linked.recipes.isEmpty()) {
-                        tip.add(EnumChatFormatting.AQUA + "Left-Click: View Recipe");
-                    }
-                    if (!db.getUsesFor(hit.linked).isEmpty()) {
-                        tip.add(EnumChatFormatting.GREEN + "Right-Click: View Uses (" + db.getUsesFor(hit.linked).size() + ")");
-                    }
+                    if (!hit.linked.recipes.isEmpty()) tip.add(EnumChatFormatting.AQUA + "L-Click: View Recipe");
+                    int u = db.getUsesFor(hit.linked).size();
+                    if (u > 0) tip.add(EnumChatFormatting.GREEN + "R-Click: View Uses (" + u + ")");
                 }
                 drawHoveringText(tip, mouseX, mouseY);
                 break;
@@ -210,131 +212,191 @@ public class RecipePopupGui extends GuiScreen {
 
     private void drawRecipeBody(int leftX, int bodyY, int mouseX, int mouseY) {
         if (current.recipes.isEmpty()) {
-            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.YELLOW + "No Crafting / Forge Recipe", leftX, bodyY + 4, 0xFFFFFF);
-            int ly = bodyY + 18;
+            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.YELLOW + "Item Lore & Info", leftX, bodyY + 2, 0xFFFFFF);
+            int ly = bodyY + 16;
             int maxLines = Math.min(current.lore.size(), 9);
             for (int i = 0; i < maxLines; i++) {
-                this.fontRendererObj.drawStringWithShadow(trimToWidth(current.lore.get(i), 152), leftX, ly, 0xCCCCCC);
+                this.fontRendererObj.drawStringWithShadow(trimToWidth(current.lore.get(i), 156), leftX, ly, 0xCCCCCC);
                 ly += 11;
             }
         } else {
             RecipeDatabase.RecipeVariant rv = current.recipes.get(Math.max(0, Math.min(recipeVariantIdx, current.recipes.size() - 1)));
             if (rv.type == RecipeDatabase.RecipeType.CRAFTING) {
-                drawCraftingGrid(leftX, bodyY, rv, mouseX, mouseY);
-            } else {
-                drawForgeGrid(leftX, bodyY, rv, mouseX, mouseY);
+                drawTexturedCraftingGrid(leftX, bodyY, rv, mouseX, mouseY);
+            } else if (rv.type == RecipeDatabase.RecipeType.FORGE) {
+                drawTexturedForgeGrid(leftX, bodyY, rv, mouseX, mouseY);
+            } else if (rv.type == RecipeDatabase.RecipeType.NPC_SHOP) {
+                drawTexturedNpcShop(leftX, bodyY, rv, mouseX, mouseY);
+            } else if (rv.type == RecipeDatabase.RecipeType.MOB_DROP) {
+                drawMobDropsSection(leftX, bodyY, rv);
             }
         }
 
-        // Right card: Item Lore + Total Base Materials
-        int rightX = panelX + 174;
-        int rightW = panelW - 184;
-        InventoryOverlay.drawBorderedRect(rightX, bodyY, rightX + rightW, panelY + panelH - 18, 0xFF141418, 0xFF2D2D36);
+        // Right Column: Item Details + Total Base Materials
+        int rightX = panelX + (int) (panelW * 0.545F) + 4;
+        int rightW = (panelX + panelW - 14) - rightX;
 
-        int ty = bodyY + 6;
+        int ty = bodyY + 2;
         if (!current.lore.isEmpty() && !current.recipes.isEmpty()) {
-            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.AQUA + "Item Info", rightX + 6, ty, 0xFFFFFF);
+            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.AQUA + "Item Info", rightX, ty, 0xFFFFFF);
             ty += 11;
             int maxLore = Math.min(current.lore.size(), 3);
             for (int i = 0; i < maxLore; i++) {
-                this.fontRendererObj.drawStringWithShadow(trimToWidth(current.lore.get(i), rightW - 12), rightX + 6, ty, 0xCCCCCC);
+                this.fontRendererObj.drawStringWithShadow(trimToWidth(current.lore.get(i), rightW), rightX, ty, 0xCCCCCC);
                 ty += 10;
             }
             ty += 4;
         }
 
         if (rawMaterials != null && !rawMaterials.isEmpty()) {
-            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GOLD + "Total Base Materials", rightX + 6, ty, 0xFFFFFF);
+            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GOLD + "Total Base Materials", rightX, ty, 0xFFFFFF);
             ty += 11;
             int maxY = panelY + panelH - 28;
             int shown = 0;
             for (Map.Entry<String, Integer> m : rawMaterials.entrySet()) {
                 if (ty > maxY) {
-                    int rem = rawMaterials.size() - shown;
-                    this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GRAY + "+ " + rem + " more...", rightX + 6, ty - 2, 0x999999);
+                    this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GRAY + "+ " + (rawMaterials.size() - shown) + " more...", rightX, ty - 2, 0x999999);
                     break;
                 }
                 String line = EnumChatFormatting.YELLOW + "" + m.getValue() + "x " + EnumChatFormatting.WHITE + m.getKey();
-                this.fontRendererObj.drawStringWithShadow(trimToWidth(line, rightW - 12), rightX + 6, ty, 0xFFFFFF);
+                this.fontRendererObj.drawStringWithShadow(trimToWidth(line, rightW), rightX, ty, 0xFFFFFF);
                 ty += 10;
                 shown++;
             }
-        } else if (current.recipes.isEmpty() && !currentUses.isEmpty()) {
-            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GREEN + "Used in " + currentUses.size() + " recipes!", rightX + 6, ty, 0xFFFFFF);
-            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GRAY + "Click the 'Uses' tab above", rightX + 6, ty + 12, 0xAAAAAA);
-            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GRAY + "to see everything crafted", rightX + 6, ty + 22, 0xAAAAAA);
-            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GRAY + "from this item.", rightX + 6, ty + 32, 0xAAAAAA);
+        } else if (!currentUses.isEmpty()) {
+            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GREEN + "Used in " + currentUses.size() + " recipes!", rightX, ty, 0xFFFFFF);
+            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GRAY + "Tap the 'Uses' tab above", rightX, ty + 12, 0xAAAAAA);
+            this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GRAY + "to browse all upgrades.", rightX, ty + 22, 0xAAAAAA);
         }
     }
 
-    private void drawCraftingGrid(int sx, int sy, RecipeDatabase.RecipeVariant rv, int mouseX, int mouseY) {
-        this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GRAY + "3x3 Crafting Table", sx, sy, 0xCCCCCC);
-        int gridY = sy + 14;
-        int cell = 24;
+    private void drawTexturedCraftingGrid(int sx, int sy, RecipeDatabase.RecipeVariant rv, int mouseX, int mouseY) {
+        this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.AQUA + "3x3 Crafting Table", sx, sy, 0xFFFFFF);
+        int gx = sx + 4;
+        int gy = sy + 16;
+
+        // Draw crisp textured 3x3 grid + arrow + output frame straight from neu_recipe_gui.png!
+        InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, gx, gy, 0, 178, 128, 76, 256.0F, 256.0F);
 
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 3; col++) {
                 int idx = row * 3 + col;
-                int cx = sx + col * (cell + 2);
-                int cy = gridY + row * (cell + 2);
-                drawIngredientSlot(cx, cy, cell, rv.grid[idx], mouseX, mouseY);
+                int cx = gx + 4 + col * 22;
+                int cy = gy + 6 + row * 22;
+                drawSlotOverlay(cx, cy, 20, rv.grid[idx], mouseX, mouseY);
             }
         }
 
-        int arrowX = sx + 3 * (cell + 2) + 8;
-        int outY = gridY + cell + 2;
-        this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.AQUA + "->", arrowX, outY + 8, 0xFFFFFF);
-
-        int outX = arrowX + 18;
-        boolean hovOut = inRect(mouseX, mouseY, outX, outY, cell, cell);
-        InventoryOverlay.drawBorderedRect(outX, outY, outX + cell, outY + cell, hovOut ? 0xFF2C3B52 : 0xFF202530, 0xFF55CCFF);
-        renderItemCentered(current.getIconStack(), outX, outY, cell, rv.outputCount > 1 ? String.valueOf(rv.outputCount) : "");
-        slotHits.add(new SlotHit(outX, outY, cell, current.displayName, rv.outputCount, current));
+        int outX = gx + 100;
+        int outY = gy + 28;
+        renderItemCentered(current.getIconStack(), outX, outY, 20, rv.outputCount > 1 ? String.valueOf(rv.outputCount) : "");
+        slotHits.add(new SlotHit(outX, outY, 20, current.displayName, rv.outputCount, current));
     }
 
-    private void drawForgeGrid(int sx, int sy, RecipeDatabase.RecipeVariant rv, int mouseX, int mouseY) {
-        String title = EnumChatFormatting.GOLD + "Dwarven Forge"
-                + (rv.forgeTime.isEmpty() ? "" : (EnumChatFormatting.GRAY + " (" + rv.forgeTime + ")"));
-        this.fontRendererObj.drawStringWithShadow(title, sx, sy, 0xFFFFFF);
+    private void drawTexturedForgeGrid(int sx, int sy, RecipeDatabase.RecipeVariant rv, int mouseX, int mouseY) {
+        String adjTime = rv.getAdjustedForgeTime(config);
+        String qfTag = (config != null && config.quickForgeLevel > 0 && rv.forgeDurationSeconds > 0)
+                ? (EnumChatFormatting.GREEN + " (QF " + config.quickForgeLevel + ": " + adjTime + ")")
+                : (adjTime.isEmpty() ? "" : (EnumChatFormatting.GRAY + " (" + adjTime + ")"));
+        this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GOLD + "Dwarven Forge" + qfTag, sx, sy, 0xFFFFFF);
 
-        int gridY = sy + 14;
-        int cell = 26;
+        int gridY = sy + 16;
+        int cell = 22;
         int cols = 4;
-
         for (int i = 0; i < rv.forgeInputs.size(); i++) {
             int col = i % cols;
             int row = i / cols;
             int cx = sx + col * (cell + 4);
             int cy = gridY + row * (cell + 4);
-            drawIngredientSlot(cx, cy, cell, rv.forgeInputs.get(i), mouseX, mouseY);
+            InventoryOverlay.drawTexScaled(this.mc, InventoryOverlay.TEX_RECIPE, cx, cy, 4, 184, 20, 20, cell, cell, 256.0F, 256.0F);
+            drawSlotOverlay(cx, cy, cell, rv.forgeInputs.get(i), mouseX, mouseY);
         }
 
         int outY = gridY + Math.max(1, (rv.forgeInputs.size() + cols - 1) / cols) * (cell + 4) + 8;
         if (outY > panelY + panelH - 48) outY = panelY + panelH - 48;
-        this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GOLD + "Output:", sx, outY + 8, 0xFFFFFF);
-        int outX = sx + 44;
-        boolean hovOut = inRect(mouseX, mouseY, outX, outY, cell, cell);
-        InventoryOverlay.drawBorderedRect(outX, outY, outX + cell, outY + cell, hovOut ? 0xFF3A311E : 0xFF262116, 0xFFFFB733);
-        renderItemCentered(current.getIconStack(), outX, outY, cell, rv.outputCount > 1 ? String.valueOf(rv.outputCount) : "");
-        slotHits.add(new SlotHit(outX, outY, cell, current.displayName, rv.outputCount, current));
+
+        // Textured Golden Forge Arrow + Molten Output Frame
+        InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, sx + 12, outY + 5, 164, 184, 22, 16, 256.0F, 256.0F);
+        InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, sx + 42, outY, 134, 178, 26, 26, 256.0F, 256.0F);
+        renderItemCentered(current.getIconStack(), sx + 45, outY + 3, 20, rv.outputCount > 1 ? String.valueOf(rv.outputCount) : "");
+        slotHits.add(new SlotHit(sx + 45, outY + 3, 20, current.displayName, rv.outputCount, current));
     }
 
-    private void drawIngredientSlot(int x, int y, int size, RecipeDatabase.IngredientSlot ing, int mouseX, int mouseY) {
-        RecipeDatabase.RecipeEntry linked = (ing != null) ? db.findByIngredient(ing) : null;
-        boolean hov = inRect(mouseX, mouseY, x, y, size, size);
-        int bg = hov ? 0xFF2E3240 : 0xFF1F1F26;
-        int border = (linked != null && !linked.recipes.isEmpty())
-                ? (hov ? 0xFF55FF88 : 0xFF326646)
-                : 0xFF343440;
-        InventoryOverlay.drawBorderedRect(x, y, x + size, y + size, bg, border);
+    private void drawTexturedNpcShop(int sx, int sy, RecipeDatabase.RecipeVariant rv, int mouseX, int mouseY) {
+        RecipeDatabase.NpcOffer offer = rv.npcOffer;
+        if (offer == null) return;
 
-        if (ing != null) {
-            ItemStack icon = ing.getIconStack(db);
-            String qty = ing.count > 1 ? String.valueOf(ing.count) : "";
-            renderItemCentered(icon, x, y, size, qty);
-            String name = (linked != null) ? linked.displayName : ing.displayName;
-            slotHits.add(new SlotHit(x, y, size, name, ing.count, linked));
+        this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.GREEN + "NPC Shop: " + EnumChatFormatting.WHITE + offer.npcName, sx, sy, 0xFFFFFF);
+        String loc = EnumChatFormatting.GRAY + offer.island
+                + (offer.hasCoords ? (" (" + offer.x + ", " + offer.y + ", " + offer.z + ")") : "");
+        this.fontRendererObj.drawStringWithShadow(trimToWidth(loc, 164), sx, sy + 11, 0xAAAAAA);
+
+        // Cost slots
+        int gy = sy + 26;
+        int cell = 22;
+        for (int i = 0; i < offer.costs.size() && i < 4; i++) {
+            int cx = sx + i * (cell + 4);
+            InventoryOverlay.drawTexScaled(this.mc, InventoryOverlay.TEX_RECIPE, cx, gy, 4, 184, 20, 20, cell, cell, 256.0F, 256.0F);
+            drawSlotOverlay(cx, gy, cell, offer.costs.get(i), mouseX, mouseY);
         }
+
+        // Textured Emerald Output Frame
+        int outY = gy + 30;
+        InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, sx + 12, outY + 5, 72, 208, 22, 16, 256.0F, 256.0F);
+        InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, sx + 42, outY, 134, 208, 26, 26, 256.0F, 256.0F);
+        renderItemCentered(current.getIconStack(), sx + 45, outY + 3, 20, offer.outputCount > 1 ? String.valueOf(offer.outputCount) : "");
+        slotHits.add(new SlotHit(sx + 45, outY + 3, 20, current.displayName, offer.outputCount, current));
+
+        // 1-Tap Set NPC Waypoint Button (if NPC has X/Y/Z coords!)
+        if (offer.hasCoords) {
+            activeNpcOfferForBtn = offer;
+            wpBtnX = sx;
+            wpBtnY = outY + 32;
+            wpBtnW = 128;
+            wpBtnH = 17;
+            boolean hov = inRect(mouseX, mouseY, wpBtnX, wpBtnY, wpBtnW, wpBtnH);
+            InventoryOverlay.drawBorderedRect(wpBtnX, wpBtnY, wpBtnX + wpBtnW, wpBtnY + wpBtnH,
+                    hov ? 0xFF285C42 : 0xFF1E4432, hov ? 0xFF55FF99 : 0xFF3A8A5E);
+            this.drawCenteredString(this.fontRendererObj, EnumChatFormatting.GREEN + "Set Waypoint to NPC", wpBtnX + wpBtnW / 2, wpBtnY + 4, 0xFFFFFF);
+        }
+    }
+
+    private void drawMobDropsSection(int sx, int sy, RecipeDatabase.RecipeVariant rv) {
+        this.fontRendererObj.drawStringWithShadow(EnumChatFormatting.RED + "Mob Drops (" + rv.mobDrops.size() + ")", sx, sy, 0xFFFFFF);
+
+        // Textured Crimson Drop Icon Header
+        InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, sx, sy + 14, 164, 208, 26, 26, 256.0F, 256.0F);
+        renderItemCentered(current.getIconStack(), sx + 3, sy + 17, 20, "");
+
+        int ly = sy + 46;
+        int max = Math.min(rv.mobDrops.size(), 5);
+        for (int i = 0; i < max; i++) {
+            RecipeDatabase.DropSource ds = rv.mobDrops.get(i);
+            String lvl = ds.mobLevel > 0 ? (EnumChatFormatting.GRAY + "[Lv" + ds.mobLevel + "] ") : "";
+            String chance = ds.chance.isEmpty() ? "" : (EnumChatFormatting.GOLD + " (" + ds.chance + ")");
+            this.fontRendererObj.drawStringWithShadow(trimToWidth(lvl + EnumChatFormatting.WHITE + ds.mobName + chance, 160), sx, ly, 0xFFFFFF);
+            ly += 10;
+            if (!ds.extraNote.isEmpty()) {
+                this.fontRendererObj.drawStringWithShadow(trimToWidth(EnumChatFormatting.GRAY + "  " + ds.extraNote, 160), sx, ly, 0xAAAAAA);
+                ly += 10;
+            }
+        }
+    }
+
+    private void drawSlotOverlay(int x, int y, int size, RecipeDatabase.IngredientSlot ing, int mouseX, int mouseY) {
+        if (ing == null) return;
+        RecipeDatabase.RecipeEntry linked = db.findByIngredient(ing);
+        boolean hov = inRect(mouseX, mouseY, x, y, size, size);
+        if (hov) {
+            drawRect(x + 1, y + 1, x + size - 1, y + size - 1, 0x4455CCFF);
+        } else if (linked != null && !linked.recipes.isEmpty()) {
+            drawRect(x + size - 3, y + 1, x + size - 1, y + 3, 0xFF55FF88);
+        }
+        ItemStack icon = ing.getIconStack(db);
+        String qty = ing.count > 1 ? String.valueOf(ing.count) : "";
+        renderItemCentered(icon, x, y, size, qty);
+        String name = (linked != null) ? linked.displayName : ing.displayName;
+        slotHits.add(new SlotHit(x, y, size, name, ing.count, linked));
     }
 
     private void drawUsesBody(int sx, int sy, int w, int h, int mouseX, int mouseY) {
@@ -342,7 +404,6 @@ public class RecipePopupGui extends GuiScreen {
             this.drawCenteredString(this.fontRendererObj, EnumChatFormatting.GRAY + "No known recipes use this item.", sx + w / 2, sy + 44, 0xAAAAAA);
             return;
         }
-
         int cell = 24;
         int gap = 4;
         int cols = Math.max(1, (w - 4) / (cell + gap));
@@ -366,12 +427,10 @@ public class RecipePopupGui extends GuiScreen {
             boolean hov = inRect(mouseX, mouseY, cx, cy, cell, cell);
             InventoryOverlay.drawBorderedRect(cx, cy, cx + cell, cy + cell, hov ? 0xFF2E3648 : 0xFF1D1D24, hov ? 0xFF55CCFF : 0xFF343440);
             renderItemCentered(item.getIconStack(), cx, cy, cell, "");
-            // Small rarity dot
             drawRect(cx + cell - 4, cy + cell - 4, cx + cell - 1, cy + cell - 1, item.rarityColor);
             slotHits.add(new SlotHit(cx, cy, cell, item.displayName, 0, item));
         }
 
-        // Uses pagination bar
         if (totalPages > 1) {
             int footY = panelY + panelH - 32;
             drawMiniBtn(sx, footY, 20, 14, "<", mouseX, mouseY);
@@ -405,20 +464,32 @@ public class RecipePopupGui extends GuiScreen {
         super.mouseClicked(mouseX, mouseY, mouseButton);
         if (mouseButton != 0 && mouseButton != 1) return;
 
-        int closeX = panelX + panelW - 21;
-        int topBtnY = panelY + 6;
-        if (mouseButton == 0 && inRect(mouseX, mouseY, closeX, topBtnY, 16, 16)) {
+        int topY = panelY + 6;
+        int closeX = panelX + panelW - 22;
+        if (mouseButton == 0 && inRect(mouseX, mouseY, closeX, topY, 16, 16)) {
             this.mc.displayGuiScreen(parentScreen);
             return;
         }
 
         int favX = closeX - 20;
-        if (mouseButton == 0 && config != null && inRect(mouseX, mouseY, favX, topBtnY, 16, 16)) {
+        if (mouseButton == 0 && config != null && inRect(mouseX, mouseY, favX, topY, 16, 16)) {
             config.toggleFavoriteItem(current.id);
             return;
         }
 
-        if (mouseButton == 0 && !history.isEmpty() && inRect(mouseX, mouseY, favX - 44, topBtnY, 40, 16)) {
+        int pinX = favX - 48;
+        if (mouseButton == 0 && config != null && inRect(mouseX, mouseY, pinX, topY, 44, 16)) {
+            if (config.isRecipePinned(current.id)) {
+                config.clearPinnedRecipe();
+                CompassTracker.sendChat(EnumChatFormatting.YELLOW + "Unpinned recipe from HUD.");
+            } else {
+                config.setPinnedRecipe(current.id, recipeVariantIdx);
+                CompassTracker.sendChat(EnumChatFormatting.GREEN + "Pinned " + current.displayName + EnumChatFormatting.GREEN + " to HUD!");
+            }
+            return;
+        }
+
+        if (mouseButton == 0 && !history.isEmpty() && inRect(mouseX, mouseY, pinX - 42, topY, 38, 16)) {
             goBack();
             return;
         }
@@ -428,20 +499,33 @@ public class RecipePopupGui extends GuiScreen {
             return;
         }
 
-        // Tabs
-        int tabY = panelY + 34;
-        if (mouseButton == 0 && inRect(mouseX, mouseY, panelX + 10, tabY, 86, 16)) {
+        // NPC Waypoint 1-Tap Button
+        if (mouseButton == 0 && activeNpcOfferForBtn != null && inRect(mouseX, mouseY, wpBtnX, wpBtnY, wpBtnW, wpBtnH)) {
+            McQueensMod.setNpcWaypoint(
+                    activeNpcOfferForBtn.npcName,
+                    activeNpcOfferForBtn.island,
+                    activeNpcOfferForBtn.x,
+                    activeNpcOfferForBtn.y,
+                    activeNpcOfferForBtn.z
+            );
+            this.mc.displayGuiScreen(null);
+            return;
+        }
+
+        // Mode Tabs
+        int tabY = panelY + 36;
+        if (mouseButton == 0 && inRect(mouseX, mouseY, panelX + 12, tabY, 86, 16)) {
             showUsesTab = false;
             return;
         }
-        if (mouseButton == 0 && inRect(mouseX, mouseY, panelX + 100, tabY, 86, 16)) {
+        if (mouseButton == 0 && inRect(mouseX, mouseY, panelX + 102, tabY, 86, 16)) {
             showUsesTab = true;
             return;
         }
 
         // Multi-recipe switcher
         if (mouseButton == 0 && !showUsesTab && current.recipes.size() > 1) {
-            int swX = panelX + panelW - 76;
+            int swX = panelX + panelW - 78;
             if (inRect(mouseX, mouseY, swX, tabY, 16, 16)) {
                 recipeVariantIdx = (recipeVariantIdx - 1 + current.recipes.size()) % current.recipes.size();
                 recalcRawMaterials();
@@ -457,19 +541,13 @@ public class RecipePopupGui extends GuiScreen {
         // Uses pagination
         if (mouseButton == 0 && showUsesTab) {
             int footY = panelY + panelH - 32;
-            int sx = panelX + 10;
-            int w = panelW - 20;
-            if (inRect(mouseX, mouseY, sx, footY, 20, 14) && usesPage > 0) {
-                usesPage--;
-                return;
-            }
-            if (inRect(mouseX, mouseY, sx + w - 20, footY, 20, 14)) {
-                usesPage++;
-                return;
-            }
+            int sx = panelX + 14;
+            int w = panelW - 28;
+            if (inRect(mouseX, mouseY, sx, footY, 20, 14) && usesPage > 0) { usesPage--; return; }
+            if (inRect(mouseX, mouseY, sx + w - 20, footY, 20, 14)) { usesPage++; return; }
         }
 
-        // Click on any ingredient / output / uses slot
+        // Click any ingredient / output / uses slot
         for (int i = 0; i < slotHits.size(); i++) {
             SlotHit hit = slotHits.get(i);
             if (hit.contains(mouseX, mouseY) && hit.linked != null) {
@@ -502,21 +580,11 @@ public class RecipePopupGui extends GuiScreen {
 
     @Override
     protected void keyTyped(char typedChar, int keyCode) throws IOException {
-        if (keyCode == Keyboard.KEY_ESCAPE) {
-            this.mc.displayGuiScreen(parentScreen);
-            return;
-        }
-        if (keyCode == Keyboard.KEY_BACK && !history.isEmpty()) {
-            goBack();
-            return;
-        }
-        if (keyCode == Keyboard.KEY_R) {
-            showUsesTab = false;
-        } else if (keyCode == Keyboard.KEY_U) {
-            showUsesTab = true;
-        } else if (keyCode == Keyboard.KEY_F && config != null) {
-            config.toggleFavoriteItem(current.id);
-        }
+        if (keyCode == Keyboard.KEY_ESCAPE) { this.mc.displayGuiScreen(parentScreen); return; }
+        if (keyCode == Keyboard.KEY_BACK && !history.isEmpty()) { goBack(); return; }
+        if (keyCode == Keyboard.KEY_R) showUsesTab = false;
+        else if (keyCode == Keyboard.KEY_U) showUsesTab = true;
+        else if (keyCode == Keyboard.KEY_F && config != null) config.toggleFavoriteItem(current.id);
     }
 
     private void goBack() {
@@ -524,20 +592,13 @@ public class RecipePopupGui extends GuiScreen {
         this.current = prev.entry;
         this.currentUses = db.getUsesFor(prev.entry);
         this.showUsesTab = prev.usesTab;
-        if (prev.usesTab) {
-            this.usesPage = prev.page;
-            this.recipeVariantIdx = 0;
-        } else {
-            this.recipeVariantIdx = prev.page;
-            this.usesPage = 0;
-        }
+        if (prev.usesTab) { this.usesPage = prev.page; this.recipeVariantIdx = 0; }
+        else { this.recipeVariantIdx = prev.page; this.usesPage = 0; }
         recalcRawMaterials();
     }
 
     @Override
-    public boolean doesGuiPauseGame() {
-        return false;
-    }
+    public boolean doesGuiPauseGame() { return false; }
 
     private String trimToWidth(String text, int maxW) {
         if (text == null || maxW <= 6) return "";

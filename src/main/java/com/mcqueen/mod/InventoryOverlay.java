@@ -13,11 +13,13 @@ import net.minecraft.client.renderer.entity.RenderItem;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.ClientCommandHandler;
 import net.minecraftforge.client.event.GuiScreenEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.GL11;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -26,9 +28,25 @@ import java.util.Locale;
 
 public class InventoryOverlay {
 
+    // Real PNG Texture Atlases inside src/main/resources/assets/mcqueensmod/textures/gui/
+    public static final ResourceLocation TEX_BUTTONS = new ResourceLocation("mcqueensmod", "textures/gui/neu_buttons.png");
+    public static final ResourceLocation TEX_TOOLBAR = new ResourceLocation("mcqueensmod", "textures/gui/neu_toolbar.png");
+    public static final ResourceLocation TEX_RECIPE  = new ResourceLocation("mcqueensmod", "textures/gui/neu_recipe_gui.png");
+    public static final ResourceLocation TEX_PANEL   = new ResourceLocation("mcqueensmod", "textures/gui/neu_panel.png");
+
     private static final int BTN_SIZE = 20;
     private static final int SLOT_SIZE = 18;
     private static final int SLOT_GAP = 1;
+
+    // Built-in NEU Bottom Toolbar QuickCommands (placed cleanly on the left side of the bottom bar)
+    private static final String[][] TOOLBAR_QUICK_CMDS = {
+            {"McQueen Settings", "/mq", "skull:settings"},
+            {"Bazaar", "/bz", "skull:bazaar"},
+            {"Auction House", "/ah", "skull:auction"},
+            {"Pets", "/pets", "skull:pets"},
+            {"Wardrobe", "/wardrobe", "minecraft:diamond_chestplate"},
+            {"Craft", "/craft", "minecraft:crafting_table"}
+    };
 
     private static Field fGuiLeft;
     private static Field fGuiTop;
@@ -49,25 +67,26 @@ public class InventoryOverlay {
     private int recipePage = 0;
     private long lastCmdMs = 0L;
 
-    // NEU Double-Click Search Highlight Mode
     private boolean searchHighlightActive = false;
     private long lastSearchClickMs = 0L;
 
-    // Hovered item in recipe grid (for R / U / F hotkeys)
     private RecipeDatabase.RecipeEntry hoveredGridEntry = null;
 
-    // Cached layout bounds
+    // Layout bounds
     private boolean panelVisibleThisFrame = false;
     private boolean toolbarVisibleThisFrame = false;
     private int panelX, panelY, panelW, panelH;
     private int gridStartX, gridStartY, gridCols, gridRows;
     private int prevBtnX, prevBtnY, nextBtnX, nextBtnY;
+    private int ruModeBtnX, ruModeBtnY;
     private int rarityBtnX, rarityBtnY, rarityBtnW;
     private int typeBtnX, typeBtnY, typeBtnW;
 
     // Bottom toolbar bounds
+    private int tbQuickStartX, tbBarY;
     private int clearBtnX, clearBtnY;
     private int hlBtnX, hlBtnY;
+    private int lockModeBtnX, lockModeBtnY;
     private int togglePanelBtnX, togglePanelBtnY;
 
     public InventoryOverlay(McQueenConfig config, RecipeDatabase recipeDb) {
@@ -114,13 +133,12 @@ public class InventoryOverlay {
         }
         Minecraft mc = Minecraft.getMinecraft();
         if (searchField == null && mc.fontRendererObj != null) {
-            searchField = new GuiTextField(7701, mc.fontRendererObj, 0, 0, 120, 16);
+            searchField = new GuiTextField(7701, mc.fontRendererObj, 0, 0, 128, 14);
             searchField.setMaxStringLength(36);
+            searchField.setEnableBackgroundDrawing(false);
             searchField.setText(lastQuery);
         }
-        if (searchField != null) {
-            searchField.setFocused(false);
-        }
+        if (searchField != null) searchField.setFocused(false);
         searchCurrentlyFocused = false;
         refreshSearchResults();
     }
@@ -147,12 +165,12 @@ public class InventoryOverlay {
         List<String> hoverTooltip = null;
         hoveredGridEntry = null;
 
-        // 1. NEU Double-Click Search Highlighting across Inventory / Chest slots
+        // 1. NEU Double-Click Search Highlighting across Inventory/Chest slots
         if (config.searchHighlightEnabled && searchHighlightActive && !lastQuery.trim().isEmpty()) {
             drawSlotSearchHighlight(gui, guiLeft, guiTop);
         }
 
-        // 2. Movable NEU-Style Inventory Quick Buttons
+        // 2. Textured Movable NEU Inventory Quick Buttons
         if (showBtns) {
             for (int i = 0; i < config.invButtons.size(); i++) {
                 McQueenConfig.InvButton btn = config.invButtons.get(i);
@@ -162,7 +180,7 @@ public class InventoryOverlay {
                 int by = guiTop + btn.relY;
                 boolean hovered = inRect(event.mouseX, event.mouseY, bx, by, BTN_SIZE, BTN_SIZE);
 
-                drawStyledButtonBox(bx, by, BTN_SIZE, BTN_SIZE, config.invButtonStyle, hovered);
+                drawStyledButtonBox(mc, bx, by, BTN_SIZE, BTN_SIZE, config.invButtonStyle, hovered);
                 ItemStack icon = IconLibrary.resolveIcon(btn.iconItem, recipeDb);
                 renderItemIcon(mc, icon, bx + 2, by + 2);
 
@@ -174,25 +192,24 @@ public class InventoryOverlay {
             }
         }
 
-        // 3. NEU Bottom-Center Search Toolbar (with 1-Tap Panel Show/Hide button right beside it!)
+        // 3. Textured NEU Bottom Toolbar (QuickCommands + Search + Highlight + 1-Tap Lock Mode + Panel Toggle!)
         toolbarVisibleThisFrame = false;
         if (showToolbar) {
-            List<String> tbTip = drawBottomToolbar(fr, gui, guiTop + ySize, showRecipes, event.mouseX, event.mouseY);
+            List<String> tbTip = drawBottomToolbar(mc, fr, gui, guiTop + ySize, showRecipes, event.mouseX, event.mouseY);
             if (tbTip != null) hoverTooltip = tbTip;
         }
 
-        // 4. Right-Side Full SkyBlock Item Browser (Positioned below top-right FPS button!)
+        // 4. Right-Side Full SkyBlock Item Browser (with Hover-Free R/U Mode Switch!)
         panelVisibleThisFrame = false;
         if (showRecipes && !config.recipePanelCollapsed) {
             List<String> recipeTip = drawRecipePanel(mc, fr, gui, guiLeft + xSize, event.mouseX, event.mouseY);
             if (recipeTip != null) hoverTooltip = recipeTip;
         } else if (showRecipes && config.recipePanelCollapsed && !showToolbar) {
-            // Fallback tiny edge tab if bottom toolbar is disabled
             togglePanelBtnX = gui.width - 15;
             togglePanelBtnY = Math.max(26, gui.height / 2 - 20);
             boolean hov = inRect(event.mouseX, event.mouseY, togglePanelBtnX, togglePanelBtnY, 13, 36);
             drawBorderedRect(togglePanelBtnX, togglePanelBtnY, togglePanelBtnX + 13, togglePanelBtnY + 36, hov ? 0xEE2B2B36 : 0xDD191920, 0xFF424250);
-            fr.drawStringWithShadow(EnumChatFormatting.AQUA + "<", togglePanelBtnX + 4, togglePanelBtnY + 14, 0xFFFFFF);
+            drawTex(mc, TEX_TOOLBAR, togglePanelBtnX + 1, togglePanelBtnY + 12, 80, 44, 12, 12, 256.0F, 64.0F);
         }
 
         // 5. Tooltip on top
@@ -219,14 +236,10 @@ public class InventoryOverlay {
             int sy = guiTop + s.yDisplayPosition;
             boolean match = false;
             if (s.getHasStack() && s.getStack() != null) {
-                String clean = CrystalState.stripClean(s.getStack().getDisplayName());
-                if (clean.contains(q)) match = true;
+                if (CrystalState.stripClean(s.getStack().getDisplayName()).contains(q)) match = true;
             }
-            if (match) {
-                drawBorderedRect(sx - 1, sy - 1, sx + 17, sy + 17, 0x22FFD84D, 0xEEFFD84D);
-            } else {
-                Gui.drawRect(sx, sy, sx + 16, sy + 16, 0xAA000000);
-            }
+            if (match) drawBorderedRect(sx - 1, sy - 1, sx + 17, sy + 17, 0x22FFD84D, 0xEEFFD84D);
+            else Gui.drawRect(sx, sy, sx + 16, sy + 16, 0xAA000000);
         }
 
         GlStateManager.enableDepth();
@@ -234,72 +247,104 @@ public class InventoryOverlay {
         GlStateManager.popMatrix();
     }
 
-    private List<String> drawBottomToolbar(FontRenderer fr, GuiContainer gui, int invBottom, boolean hasRecipePanel, int mouseX, int mouseY) {
+    private List<String> drawBottomToolbar(Minecraft mc, FontRenderer fr, GuiContainer gui, int invBottom, boolean hasRecipePanel, int mouseX, int mouseY) {
         toolbarVisibleThisFrame = true;
-        int searchW = 128;
-        int totalW = 18 + 3 + searchW + 3 + 18 + (hasRecipePanel ? 21 : 0);
-        int startX = (gui.width - totalW) / 2;
-        int barY = Math.min(gui.height - 22, Math.max(invBottom + 10, gui.height - 46));
-        int barH = 16;
+        int searchW = 136;
+        boolean showQuick = config.toolbarQuickCommands && gui.width >= 380;
+        int quickBlockW = showQuick ? (TOOLBAR_QUICK_CMDS.length * 22 + 4) : 0;
+        int rightBtnsW = 22 + 22 + (hasRecipePanel ? 22 : 0);
+        int totalW = quickBlockW + 22 + searchW + 3 + rightBtnsW;
+
+        int startX = Math.max(4, (gui.width - totalW) / 2);
+        tbBarY = Math.min(gui.height - 23, Math.max(invBottom + 8, gui.height - 46));
+        int cursorX = startX;
 
         List<String> tip = null;
 
-        // [X] Clear button
-        clearBtnX = startX;
-        clearBtnY = barY;
-        boolean hovClear = inRect(mouseX, mouseY, clearBtnX, clearBtnY, 16, barH);
-        drawBorderedRect(clearBtnX, clearBtnY, clearBtnX + 16, clearBtnY + barH, hovClear ? 0xEE5E2424 : 0xDD1A1A22, 0xFF3E3E4C);
-        fr.drawStringWithShadow(EnumChatFormatting.RED + "x", clearBtnX + 5, clearBtnY + 4, 0xFFFFFF);
+        // 1. Inline NEU QuickCommands
+        tbQuickStartX = cursorX;
+        if (showQuick) {
+            for (int i = 0; i < TOOLBAR_QUICK_CMDS.length; i++) {
+                int bx = cursorX + i * 22;
+                boolean hov = inRect(mouseX, mouseY, bx, tbBarY, 20, 20);
+                drawTex(mc, TEX_TOOLBAR, bx, tbBarY, hov ? 186 : 164, 0, 20, 20, 256.0F, 64.0F);
+                renderItemIcon(mc, IconLibrary.resolveIcon(TOOLBAR_QUICK_CMDS[i][2], recipeDb), bx + 2, tbBarY + 2);
+                if (hov) {
+                    tip = new ArrayList<String>();
+                    tip.add(EnumChatFormatting.AQUA + TOOLBAR_QUICK_CMDS[i][0]);
+                    tip.add(EnumChatFormatting.GRAY + TOOLBAR_QUICK_CMDS[i][1]);
+                }
+            }
+            cursorX += quickBlockW;
+        }
+
+        // 2. [X] Clear Search button
+        clearBtnX = cursorX;
+        clearBtnY = tbBarY;
+        boolean hovClear = inRect(mouseX, mouseY, clearBtnX, clearBtnY, 20, 20);
+        drawTex(mc, TEX_TOOLBAR, clearBtnX, clearBtnY, hovClear ? 230 : 164, 0, 20, 20, 256.0F, 64.0F);
+        drawTex(mc, TEX_TOOLBAR, clearBtnX + 4, clearBtnY + 4, 16, 44, 12, 12, 256.0F, 64.0F);
         if (hovClear) {
             tip = new ArrayList<String>();
             tip.add(EnumChatFormatting.GRAY + "Clear Search");
         }
+        cursorX += 22;
 
-        // Search Box
-        int sfX = clearBtnX + 19;
+        // 3. Textured NEU Search Pill (Normal or Yellow Highlight Glow!)
+        drawTexScaled(mc, TEX_TOOLBAR, cursorX, tbBarY, 0, searchHighlightActive ? 22 : 0, 160, 20, searchW, 20, 256.0F, 64.0F);
         if (searchField == null) {
-            searchField = new GuiTextField(7701, fr, sfX, barY, searchW, barH);
+            searchField = new GuiTextField(7701, fr, cursorX + 6, tbBarY + 6, searchW - 12, 12);
             searchField.setMaxStringLength(36);
+            searchField.setEnableBackgroundDrawing(false);
             searchField.setText(lastQuery);
         }
-        searchField.xPosition = sfX;
-        searchField.yPosition = barY;
-        searchField.width = searchW;
-        searchField.height = barH;
+        searchField.xPosition = cursorX + 6;
+        searchField.yPosition = tbBarY + 6;
+        searchField.width = searchW - 12;
+        searchField.height = 12;
         searchField.drawTextBox();
-
-        // Yellow border when NEU Double-Click Highlight Mode is active
-        if (searchHighlightActive) {
-            drawBorderedRect(sfX - 1, barY - 1, sfX + searchW + 1, barY + barH + 1, 0x00000000, 0xFFFFD84D);
-        }
         if (!searchField.isFocused() && searchField.getText().isEmpty()) {
-            fr.drawStringWithShadow(EnumChatFormatting.DARK_GRAY + "Search... (2x click = glow)", sfX + 4, barY + 4, 0x777777);
+            fr.drawStringWithShadow(EnumChatFormatting.DARK_GRAY + "Search... (2x = glow)", cursorX + 6, tbBarY + 6, 0x777777);
         }
+        cursorX += searchW + 3;
 
-        // Highlight Mode Toggle Button (right of search bar)
-        hlBtnX = sfX + searchW + 3;
-        hlBtnY = barY;
-        boolean hovHl = inRect(mouseX, mouseY, hlBtnX, hlBtnY, 16, barH);
-        drawBorderedRect(hlBtnX, hlBtnY, hlBtnX + 16, hlBtnY + barH,
-                searchHighlightActive ? 0xEE59481A : (hovHl ? 0xEE2B2B36 : 0xDD1A1A22),
-                searchHighlightActive ? 0xFFFFD84D : 0xFF3E3E4C);
-        fr.drawStringWithShadow((searchHighlightActive ? EnumChatFormatting.YELLOW : EnumChatFormatting.GRAY) + "S", hlBtnX + 5, hlBtnY + 4, 0xFFFFFF);
+        // 4. Magnifier Search Highlight Toggle
+        hlBtnX = cursorX;
+        hlBtnY = tbBarY;
+        boolean hovHl = inRect(mouseX, mouseY, hlBtnX, hlBtnY, 20, 20);
+        int hlU = searchHighlightActive ? 208 : (hovHl ? 186 : 164);
+        drawTex(mc, TEX_TOOLBAR, hlBtnX, hlBtnY, hlU, 0, 20, 20, 256.0F, 64.0F);
+        drawTex(mc, TEX_TOOLBAR, hlBtnX + 4, hlBtnY + 4, 0, 44, 12, 12, 256.0F, 64.0F);
         if (hovHl) {
             tip = new ArrayList<String>();
             tip.add(EnumChatFormatting.YELLOW + "Search Highlight: " + (searchHighlightActive ? EnumChatFormatting.GREEN + "ON" : EnumChatFormatting.RED + "OFF"));
-            tip.add(EnumChatFormatting.GRAY + "Darkens non-matching items in inventory/chests");
+            tip.add(EnumChatFormatting.GRAY + "Dims non-matching inventory & chest slots");
         }
+        cursorX += 22;
 
-        // 1-Tap Show/Hide Right Recipe Panel Toggle right next to search bar!
+        // 5. 1-Tap Mobile Slot Lock Mode Padlock Toggle!
+        lockModeBtnX = cursorX;
+        lockModeBtnY = tbBarY;
+        boolean lockOn = SlotLockManager.isLockModeActive();
+        boolean hovLock = inRect(mouseX, mouseY, lockModeBtnX, lockModeBtnY, 20, 20);
+        int lockU = lockOn ? 230 : (hovLock ? 186 : 164);
+        drawTex(mc, TEX_TOOLBAR, lockModeBtnX, lockModeBtnY, lockU, 0, 20, 20, 256.0F, 64.0F);
+        drawTex(mc, TEX_TOOLBAR, lockModeBtnX + 4, lockModeBtnY + 4, lockOn ? 48 : 32, 44, 12, 12, 256.0F, 64.0F);
+        if (hovLock) {
+            tip = new ArrayList<String>();
+            tip.add(EnumChatFormatting.GOLD + "1-Tap Slot Lock Mode: " + (lockOn ? EnumChatFormatting.RED + "ON" : EnumChatFormatting.GRAY + "OFF"));
+            tip.add(EnumChatFormatting.GRAY + "Turn ON, then tap any slot to lock/unlock");
+        }
+        cursorX += 22;
+
+        // 6. 1-Tap Show/Hide Right Recipe Panel Toggle
         if (hasRecipePanel) {
-            togglePanelBtnX = hlBtnX + 19;
-            togglePanelBtnY = barY;
-            boolean hovTog = inRect(mouseX, mouseY, togglePanelBtnX, togglePanelBtnY, 18, barH);
+            togglePanelBtnX = cursorX;
+            togglePanelBtnY = tbBarY;
             boolean open = !config.recipePanelCollapsed;
-            drawBorderedRect(togglePanelBtnX, togglePanelBtnY, togglePanelBtnX + 18, togglePanelBtnY + barH,
-                    hovTog ? 0xEE2B3648 : (open ? 0xDD1E2634 : 0xDD1A1A22),
-                    open ? 0xFF55CCFF : 0xFF3E3E4C);
-            fr.drawStringWithShadow(EnumChatFormatting.AQUA + (open ? ">" : "<"), togglePanelBtnX + 6, togglePanelBtnY + 4, 0xFFFFFF);
+            boolean hovTog = inRect(mouseX, mouseY, togglePanelBtnX, togglePanelBtnY, 20, 20);
+            drawTex(mc, TEX_TOOLBAR, togglePanelBtnX, togglePanelBtnY, hovTog ? 186 : 164, 0, 20, 20, 256.0F, 64.0F);
+            drawTex(mc, TEX_TOOLBAR, togglePanelBtnX + 4, togglePanelBtnY + 4, open ? 64 : 80, 44, 12, 12, 256.0F, 64.0F);
             if (hovTog) {
                 tip = new ArrayList<String>();
                 tip.add(EnumChatFormatting.AQUA + (open ? "Hide Item List" : "Show Item List"));
@@ -316,24 +361,20 @@ public class InventoryOverlay {
         panelVisibleThisFrame = true;
 
         int cols = config.recipePanelCols;
-        while (cols > 4 && (cols * (SLOT_SIZE + SLOT_GAP) + 10) > availRight) {
-            cols--;
-        }
+        while (cols > 4 && (cols * (SLOT_SIZE + SLOT_GAP) + 10) > availRight) cols--;
 
         gridCols = cols;
         panelW = cols * (SLOT_SIZE + SLOT_GAP) + 8;
         panelX = gui.width - panelW - 4;
-        // Start below top-right FPS counter so it NEVER overlaps!
-        panelY = 24;
+        panelY = 24; // Cleanly below top-right FPS button
         panelH = Math.max(124, gui.height - 28);
 
-        // Matte dark panel container
-        drawBorderedRect(panelX, panelY, panelX + panelW, panelY + panelH, 0xE615151B, 0xFF34343F);
+        drawBorderedRect(panelX, panelY, panelX + panelW, panelY + panelH, 0xE816161C, 0xFF383844);
 
-        // Header: [<]  Page: 1/66  [>]
+        // Header: [<]  1/66  [R/U]  [>]
         int headH = 16;
-        Gui.drawRect(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + headH, 0xFF1D1D24);
-        Gui.drawRect(panelX + 1, panelY + headH, panelX + panelW - 1, panelY + headH + 1, 0xFF2F2F3A);
+        Gui.drawRect(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + headH, 0xFF1F1F27);
+        Gui.drawRect(panelX + 1, panelY + headH, panelX + panelW - 1, panelY + headH + 1, 0xFF32323E);
 
         gridStartX = panelX + 4;
         gridStartY = panelY + headH + 4;
@@ -348,22 +389,44 @@ public class InventoryOverlay {
 
         prevBtnX = panelX + 3;
         prevBtnY = panelY + 2;
-        nextBtnX = panelX + panelW - 19;
+        nextBtnX = panelX + panelW - 18;
         nextBtnY = panelY + 2;
 
-        boolean hovPrev = inRect(mouseX, mouseY, prevBtnX, prevBtnY, 16, 12);
-        boolean hovNext = inRect(mouseX, mouseY, nextBtnX, nextBtnY, 16, 12);
-        drawBorderedRect(prevBtnX, prevBtnY, prevBtnX + 16, prevBtnY + 12, hovPrev ? 0xFF333340 : 0xFF23232C, 0xFF404050);
-        drawBorderedRect(nextBtnX, nextBtnY, nextBtnX + 16, nextBtnY + 12, hovNext ? 0xFF333340 : 0xFF23232C, 0xFF404050);
+        // Hover-Free Mobile R / U Tap Mode Switch right on the header!
+        ruModeBtnX = nextBtnX - 24;
+        ruModeBtnY = panelY + 2;
+
+        boolean hovPrev = inRect(mouseX, mouseY, prevBtnX, prevBtnY, 15, 12);
+        boolean hovNext = inRect(mouseX, mouseY, nextBtnX, nextBtnY, 15, 12);
+        boolean hovRU = inRect(mouseX, mouseY, ruModeBtnX, ruModeBtnY, 21, 12);
+
+        drawBorderedRect(prevBtnX, prevBtnY, prevBtnX + 15, prevBtnY + 12, hovPrev ? 0xFF333340 : 0xFF23232C, 0xFF404050);
+        drawBorderedRect(nextBtnX, nextBtnY, nextBtnX + 15, nextBtnY + 12, hovNext ? 0xFF333340 : 0xFF23232C, 0xFF404050);
         fr.drawStringWithShadow("<", prevBtnX + 5, prevBtnY + 2, 0xDDDDDD);
-        fr.drawStringWithShadow(">", nextBtnX + 6, nextBtnY + 2, 0xDDDDDD);
+        fr.drawStringWithShadow(">", nextBtnX + 5, nextBtnY + 2, 0xDDDDDD);
 
-        String pgTxt = "Page: " + (recipePage + 1) + "/" + totalPages;
+        // R/U Mode Pill
+        boolean usesMode = config.recipeUsesTapMode;
+        drawBorderedRect(ruModeBtnX, ruModeBtnY, ruModeBtnX + 21, ruModeBtnY + 12,
+                usesMode ? 0xFF1F4D34 : 0xFF23384D,
+                hovRU ? 0xFFFFFFFF : (usesMode ? 0xFF55FF88 : 0xFF55CCFF));
+        String ruTxt = usesMode ? (EnumChatFormatting.GREEN + "U") : (EnumChatFormatting.AQUA + "R");
+        fr.drawStringWithShadow(ruTxt, ruModeBtnX + 8, ruModeBtnY + 2, 0xFFFFFF);
+
+        String pgTxt = (recipePage + 1) + "/" + totalPages;
+        int centerAreaLeft = prevBtnX + 16;
+        int centerAreaRight = ruModeBtnX - 2;
         int pw = fr.getStringWidth(pgTxt);
-        fr.drawStringWithShadow(EnumChatFormatting.GRAY + pgTxt, panelX + (panelW - pw) / 2, panelY + 4, 0xCCCCCC);
+        fr.drawStringWithShadow(EnumChatFormatting.GRAY + pgTxt, centerAreaLeft + (centerAreaRight - centerAreaLeft - pw) / 2, panelY + 4, 0xCCCCCC);
 
-        // Item Grid
         List<String> hoveredItemTip = null;
+        if (hovRU) {
+            hoveredItemTip = new ArrayList<String>();
+            hoveredItemTip.add(EnumChatFormatting.AQUA + "Tap Mode: " + (usesMode ? EnumChatFormatting.GREEN + "Uses (U)" : EnumChatFormatting.AQUA + "Recipe (R)"));
+            hoveredItemTip.add(EnumChatFormatting.GRAY + "Tap to switch single-click between Recipe & Uses");
+        }
+
+        // Item Grid (Lazy NBT icons resolved ONLY for items on this page!)
         int startIdx = recipePage * perPage;
         int endIdx = Math.min(cachedResults.size(), startIdx + perPage);
 
@@ -383,13 +446,10 @@ public class InventoryOverlay {
                     hov ? 0xFF55CCFF : (fav ? 0xFFAA8822 : 0xFF2B2B35));
             renderItemIcon(mc, entry.getIconStack(), sx + 1, sy + 1);
 
-            // NEF/NEU Rarity Corner Dot (bottom-right)
             GlStateManager.pushMatrix();
             GlStateManager.translate(0.0F, 0.0F, 150.0F);
             Gui.drawRect(sx + SLOT_SIZE - 4, sy + SLOT_SIZE - 4, sx + SLOT_SIZE - 1, sy + SLOT_SIZE - 1, entry.rarityColor);
-            if (fav) {
-                Gui.drawRect(sx + 1, sy + 1, sx + 4, sy + 4, 0xFFFFD84D);
-            }
+            if (fav) Gui.drawRect(sx + 1, sy + 1, sx + 4, sy + 4, 0xFFFFD84D);
             GlStateManager.popMatrix();
 
             if (hov) {
@@ -399,12 +459,12 @@ public class InventoryOverlay {
                 hoveredItemTip.add(EnumChatFormatting.GRAY + entry.rarity + " " + entry.category);
                 int usesCnt = recipeDb.getUsesFor(entry).size();
                 if (!entry.recipes.isEmpty()) {
-                    hoveredItemTip.add(EnumChatFormatting.AQUA + "L-Click / R: View Recipe (" + entry.recipes.size() + ")");
+                    hoveredItemTip.add(EnumChatFormatting.AQUA + "Recipes/Sources: " + entry.recipes.size());
                 }
                 if (usesCnt > 0) {
-                    hoveredItemTip.add(EnumChatFormatting.GREEN + "R-Click / U: View Uses (" + usesCnt + ")");
+                    hoveredItemTip.add(EnumChatFormatting.GREEN + "Uses: " + usesCnt);
                 }
-                hoveredItemTip.add(EnumChatFormatting.YELLOW + "F: " + (fav ? "Unfavorite" : "Favorite"));
+                hoveredItemTip.add(EnumChatFormatting.YELLOW + "Tap: Open " + (usesMode ? "Uses" : "Recipe") + "  |  F: Fav");
             }
         }
 
@@ -444,7 +504,6 @@ public class InventoryOverlay {
         int mouseX = Mouse.getEventX() * gui.width / Math.max(1, mc.displayWidth);
         int mouseY = gui.height - Mouse.getEventY() * gui.height / Math.max(1, mc.displayHeight) - 1;
 
-        // Scroll wheel inside recipe panel
         int wheel = Mouse.getEventDWheel();
         if (wheel != 0 && showRecipes && panelVisibleThisFrame) {
             if (inRect(mouseX, mouseY, panelX, panelY, panelW, panelH)) {
@@ -461,7 +520,7 @@ public class InventoryOverlay {
         int button = Mouse.getEventButton();
         if (button != 0 && button != 1) return;
 
-        // 1. Quick Buttons (Left-click)
+        // 1. Movable Quick Buttons
         if (button == 0 && showBtns) {
             int[] bounds = getContainerBounds(gui);
             for (int i = 0; i < config.invButtons.size(); i++) {
@@ -477,29 +536,47 @@ public class InventoryOverlay {
             }
         }
 
-        // 2. Bottom Search Toolbar
+        // 2. Bottom NEU Toolbar
         if (button == 0 && showToolbar && toolbarVisibleThisFrame) {
-            if (inRect(mouseX, mouseY, clearBtnX, clearBtnY, 16, 16)) {
+            boolean showQuick = config.toolbarQuickCommands && gui.width >= 380;
+            if (showQuick) {
+                for (int i = 0; i < TOOLBAR_QUICK_CMDS.length; i++) {
+                    int bx = tbQuickStartX + i * 22;
+                    if (inRect(mouseX, mouseY, bx, tbBarY, 20, 20)) {
+                        executeQuickCommand(mc, TOOLBAR_QUICK_CMDS[i][1]);
+                        event.setCanceled(true);
+                        return;
+                    }
+                }
+            }
+
+            if (inRect(mouseX, mouseY, clearBtnX, clearBtnY, 20, 20)) {
                 if (searchField != null) searchField.setText("");
                 lastQuery = "";
                 refreshSearchResults();
                 event.setCanceled(true);
                 return;
             }
-            if (inRect(mouseX, mouseY, hlBtnX, hlBtnY, 16, 16)) {
+            if (inRect(mouseX, mouseY, hlBtnX, hlBtnY, 20, 20)) {
                 searchHighlightActive = !searchHighlightActive;
                 event.setCanceled(true);
                 return;
             }
-            if (showRecipes && inRect(mouseX, mouseY, togglePanelBtnX, togglePanelBtnY, 18, 16)) {
+            if (inRect(mouseX, mouseY, lockModeBtnX, lockModeBtnY, 20, 20)) {
+                SlotLockManager.toggleLockMode();
+                event.setCanceled(true);
+                return;
+            }
+            if (showRecipes && inRect(mouseX, mouseY, togglePanelBtnX, togglePanelBtnY, 20, 20)) {
                 config.recipePanelCollapsed = !config.recipePanelCollapsed;
                 config.save();
                 event.setCanceled(true);
                 return;
             }
             if (searchField != null) {
-                boolean overSearch = inRect(mouseX, mouseY, searchField.xPosition, searchField.yPosition, searchField.width, searchField.height);
+                boolean overSearch = inRect(mouseX, mouseY, searchField.xPosition - 6, tbBarY, searchField.width + 12, 20);
                 searchField.mouseClicked(mouseX, mouseY, 0);
+                if (overSearch) searchField.setFocused(true);
                 searchCurrentlyFocused = searchField.isFocused();
                 if (overSearch) {
                     long now = System.currentTimeMillis();
@@ -528,13 +605,19 @@ public class InventoryOverlay {
             int totalPages = Math.max(1, (cachedResults.size() + perPage - 1) / perPage);
 
             if (button == 0) {
-                if (inRect(mouseX, mouseY, prevBtnX, prevBtnY, 16, 12)) {
+                if (inRect(mouseX, mouseY, prevBtnX, prevBtnY, 15, 12)) {
                     if (recipePage > 0) recipePage--;
                     event.setCanceled(true);
                     return;
                 }
-                if (inRect(mouseX, mouseY, nextBtnX, nextBtnY, 16, 12)) {
+                if (inRect(mouseX, mouseY, nextBtnX, nextBtnY, 15, 12)) {
                     if (recipePage < totalPages - 1) recipePage++;
+                    event.setCanceled(true);
+                    return;
+                }
+                if (inRect(mouseX, mouseY, ruModeBtnX, ruModeBtnY, 21, 12)) {
+                    config.recipeUsesTapMode = !config.recipeUsesTapMode;
+                    config.save();
                     event.setCanceled(true);
                     return;
                 }
@@ -552,7 +635,6 @@ public class InventoryOverlay {
                 }
             }
 
-            // Item Grid click (Left = Recipe, Right = Uses)
             int startIdx = recipePage * perPage;
             int endIdx = Math.min(cachedResults.size(), startIdx + perPage);
             for (int i = startIdx; i < endIdx; i++) {
@@ -563,7 +645,7 @@ public class InventoryOverlay {
                 int sy = gridStartY + row * (SLOT_SIZE + SLOT_GAP);
                 if (inRect(mouseX, mouseY, sx, sy, SLOT_SIZE, SLOT_SIZE)) {
                     RecipeDatabase.RecipeEntry entry = cachedResults.get(i);
-                    boolean openUses = (button == 1);
+                    boolean openUses = (button == 1) || (button == 0 && config.recipeUsesTapMode);
                     mc.displayGuiScreen(new RecipePopupGui(gui, config, recipeDb, entry, openUses));
                     event.setCanceled(true);
                     return;
@@ -584,7 +666,6 @@ public class InventoryOverlay {
         int keyCode = Keyboard.getEventKey();
         char typed = Keyboard.getEventCharacter();
 
-        // 1. Typing in Bottom Search Bar
         if (searchField != null && searchField.isFocused()) {
             searchCurrentlyFocused = true;
             if (keyCode == Keyboard.KEY_ESCAPE || keyCode == Keyboard.KEY_RETURN) {
@@ -601,7 +682,6 @@ public class InventoryOverlay {
             return;
         }
 
-        // 2. Hover Hotkeys on Recipe Grid: R (Recipe), U (Uses), F (Favorite)
         if (hoveredGridEntry != null) {
             Minecraft mc = Minecraft.getMinecraft();
             if (keyCode == Keyboard.KEY_R) {
@@ -613,9 +693,7 @@ public class InventoryOverlay {
             } else if (keyCode == Keyboard.KEY_F) {
                 boolean added = config.toggleFavoriteItem(hoveredGridEntry.id);
                 refreshSearchResults();
-                if (mc.thePlayer != null) {
-                    mc.thePlayer.playSound("random.orb", 0.4F, added ? 1.4F : 0.8F);
-                }
+                if (mc.thePlayer != null) mc.thePlayer.playSound("random.orb", 0.4F, added ? 1.4F : 0.8F);
                 event.setCanceled(true);
             }
         }
@@ -636,6 +714,33 @@ public class InventoryOverlay {
         mc.thePlayer.sendChatMessage(cmd);
     }
 
+    // --- Shared Real PNG Texture Drawing Helpers ---
+
+    public static void drawTex(Minecraft mc, ResourceLocation loc, int x, int y, int u, int v, int w, int h, float texW, float texH) {
+        GlStateManager.enableTexture2D();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        mc.getTextureManager().bindTexture(loc);
+        Gui.drawModalRectWithCustomSizedTexture(x, y, u, v, w, h, texW, texH);
+    }
+
+    public static void drawTexScaled(Minecraft mc, ResourceLocation loc, int x, int y, int u, int v, int uW, int vH, int drawW, int drawH, float texW, float texH) {
+        GlStateManager.enableTexture2D();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        mc.getTextureManager().bindTexture(loc);
+        Gui.drawScaledCustomSizeModalRect(x, y, (float) u, (float) v, uW, vH, drawW, drawH, texW, texH);
+    }
+
+    public static void drawStyledButtonBox(Minecraft mc, int x, int y, int w, int h, int style, boolean hovered) {
+        int sIdx = Math.max(0, Math.min(style, 4));
+        int u = sIdx * 22;
+        int v = hovered ? 22 : 0;
+        drawTexScaled(mc, TEX_BUTTONS, x, y, u, v, 20, 20, w, h, 128.0F, 64.0F);
+    }
+
     private static void renderItemIcon(Minecraft mc, ItemStack stack, int x, int y) {
         if (stack == null) return;
         RenderItem ri = mc.getRenderItem();
@@ -654,26 +759,8 @@ public class InventoryOverlay {
 
     private static void drawCenteredTrimmed(FontRenderer fr, String text, int cx, int y, int maxW, int color) {
         String t = text;
-        while (t.length() > 2 && fr.getStringWidth(t) > maxW) {
-            t = t.substring(0, t.length() - 1);
-        }
+        while (t.length() > 2 && fr.getStringWidth(t) > maxW) t = t.substring(0, t.length() - 1);
         fr.drawStringWithShadow(t, cx - fr.getStringWidth(t) / 2.0F, y, color);
-    }
-
-    public static void drawStyledButtonBox(int x, int y, int w, int h, int style, boolean hovered) {
-        if (style == 1) { // Matte NEF
-            int bg = hovered ? 0xEE2C2C36 : 0xDD1A1A20;
-            int border = hovered ? 0xFF55CCFF : 0xFF3A3A46;
-            drawBorderedRect(x, y, x + w, y + h, bg, border);
-        } else if (style == 2) { // Gold Rim
-            int bg = hovered ? 0xEE2B2418 : 0xDD171410;
-            int border = hovered ? 0xFFFFD84D : 0xFFB88A28;
-            drawBorderedRect(x, y, x + w, y + h, bg, border);
-        } else { // NEU Dark
-            int bg = hovered ? 0xEE2A2D3A : 0xDD181920;
-            int border = hovered ? 0xFF55CCFF : 0xFF3E3E4C;
-            drawBorderedRect(x, y, x + w, y + h, bg, border);
-        }
     }
 
     private static void drawFloatingTooltip(FontRenderer fr, List<String> lines, int mouseX, int mouseY, int screenW, int screenH) {
@@ -710,18 +797,10 @@ public class InventoryOverlay {
         initReflection();
         try {
             if (fGuiLeft != null && fGuiTop != null && fXSize != null && fYSize != null) {
-                return new int[]{
-                        fGuiLeft.getInt(gui),
-                        fGuiTop.getInt(gui),
-                        fXSize.getInt(gui),
-                        fYSize.getInt(gui)
-                };
+                return new int[]{fGuiLeft.getInt(gui), fGuiTop.getInt(gui), fXSize.getInt(gui), fYSize.getInt(gui)};
             }
-        } catch (Exception ignored) {
-        }
-        int xSize = 176;
-        int ySize = 166;
-        return new int[]{(gui.width - xSize) / 2, (gui.height - ySize) / 2, xSize, ySize};
+        } catch (Exception ignored) {}
+        return new int[]{(gui.width - 176) / 2, (gui.height - 166) / 2, 176, 166};
     }
 
     private static void initReflection() {
@@ -740,8 +819,7 @@ public class InventoryOverlay {
                 Field f = GuiContainer.class.getDeclaredField(name);
                 f.setAccessible(true);
                 return f;
-            } catch (Exception ignored) {
-            }
+            } catch (Exception ignored) {}
         }
         return null;
     }

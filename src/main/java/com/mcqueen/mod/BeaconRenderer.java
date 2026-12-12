@@ -1,5 +1,8 @@
 package com.mcqueen.mod;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockStainedGlassPane;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.renderer.GlStateManager;
@@ -8,7 +11,9 @@ import net.minecraft.client.renderer.WorldRenderer;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.BlockPos;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
+import net.minecraftforge.client.event.DrawBlockHighlightEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import org.lwjgl.opengl.GL11;
@@ -38,6 +43,32 @@ public class BeaconRenderer {
         this.routeManager = routeManager;
     }
 
+    // v5.0 Full-Block Gemstone Panes: Replaces thin glass pane wireframe with crisp full 1x1x1 block highlight!
+    @SubscribeEvent
+    public void onDrawBlockHighlight(DrawBlockHighlightEvent event) {
+        if (!config.enabled || !config.fullBlockGemstonePanes) return;
+        if (!crystalState.isInCrystalHollows()) return;
+        if (event.target == null || event.target.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
+
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.theWorld == null || event.player == null) return;
+        BlockPos pos = event.target.getBlockPos();
+        if (pos == null) return;
+
+        IBlockState state = mc.theWorld.getBlockState(pos);
+        Block block = state.getBlock();
+        if (!(block instanceof BlockStainedGlassPane)) return;
+
+        // Cancel thin pane selection outline and render crisp full 1x1x1 block gemstone box
+        event.setCanceled(true);
+        double camX = event.player.lastTickPosX + (event.player.posX - event.player.lastTickPosX) * event.partialTicks;
+        double camY = event.player.lastTickPosY + (event.player.posY - event.player.lastTickPosY) * event.partialTicks;
+        double camZ = event.player.lastTickPosZ + (event.player.posZ - event.player.lastTickPosZ) * event.partialTicks;
+
+        drawBoxOutlineWithDepth(pos.getX() - camX, pos.getY() - camY, pos.getZ() - camZ, 1.0, 0.25F, 0.95F, 1.0F, 0.92F, 2.2F);
+        drawFilledBoxWithDepth(pos.getX() - camX, pos.getY() - camY, pos.getZ() - camZ, 1.0, 0.25F, 0.95F, 1.0F, 0.14F);
+    }
+
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         if (!config.enabled) return;
@@ -51,6 +82,23 @@ public class BeaconRenderer {
         double camX = view.lastTickPosX + (view.posX - view.lastTickPosX) * pt;
         double camY = view.lastTickPosY + (view.posY - view.lastTickPosY) * pt;
         double camZ = view.lastTickPosZ + (view.posZ - view.lastTickPosZ) * pt;
+
+        // 0. v5.0 Active NPC Shop Waypoint (from 1-Tap "Set Waypoint to NPC" in Recipe GUI!)
+        McQueensMod.NpcWaypoint npcWp = McQueensMod.activeNpcWaypoint;
+        if (npcWp != null) {
+            double nx = npcWp.x + 0.5;
+            double ny = npcWp.y + 0.5;
+            double nz = npcWp.z + 0.5;
+            double dist = CompassTracker.distance3D(camX, camY, camZ, nx, ny, nz);
+            if (dist < 3.5) {
+                McQueensMod.clearNpcWaypoint(true);
+            } else {
+                drawBeam(nx - camX, 0.0 - camY, nz - camZ, 256.0, 0.16F, 0.25F, 1.0F, 0.55F, 0.36F);
+                drawBoxOutline(npcWp.x - camX, npcWp.y - camY, npcWp.z - camZ, 1.0, 0.25F, 1.0F, 0.55F, 0.92F, 2.2F);
+                drawCleanFloatingLabel(mc, "NPC: " + npcWp.name, npcWp.island + " (" + (int) Math.round(dist) + "m)",
+                        nx - camX, (npcWp.y + 2.3) - camY, nz - camZ, dist, 0xFF44FF88);
+            }
+        }
 
         // 1. Structure & Compass Waypoints
         List<CompassTracker.Waypoint> active = tracker.getActiveWaypoints();
@@ -122,12 +170,12 @@ public class BeaconRenderer {
             }
         }
 
-        // 4. v3.0 Live Recording Trail (Red / Orange)
+        // 4. Live Route Recording Trail
         if (routeManager != null && routeManager.isRecording()) {
             renderRecordingPath(mc, routeManager.getRecordingRoute(), camX, camY, camZ);
         }
 
-        // 5. v3.0 Active Loaded Route (Works in CH for CH routes, and anywhere in SkyBlock for Permanent routes)
+        // 5. Active Loaded Route
         if (routeManager != null && config.routesRenderEnabled) {
             RouteManager.SavedRoute activeRoute = routeManager.getActiveRoute();
             if (activeRoute != null && !activeRoute.nodes.isEmpty()) {
@@ -143,8 +191,6 @@ public class BeaconRenderer {
     private void renderRecordingPath(Minecraft mc, RouteManager.SavedRoute rec, double camX, double camY, double camZ) {
         if (rec == null || rec.nodes.isEmpty()) return;
         List<RouteManager.PathNode> nodes = rec.nodes;
-
-        // Batched red/orange path lines for smooth mobile FPS
         drawPathLineBatch(nodes, false, camX, camY, camZ, 1.0F, 0.30F, 0.22F, 0.85F, 2.2F, true, mc.thePlayer.posX, mc.thePlayer.posY + 0.4, mc.thePlayer.posZ);
 
         int stopNum = 0;
@@ -170,28 +216,19 @@ public class BeaconRenderer {
 
         int nextIdx = activeIdx;
         if (size > 1) {
-            if (reversed) {
-                nextIdx = (activeIdx > 0) ? (activeIdx - 1) : (route.loop ? size - 1 : 0);
-            } else {
-                nextIdx = (activeIdx + 1 < size) ? (activeIdx + 1) : (route.loop ? 0 : size - 1);
-            }
+            if (reversed) nextIdx = (activeIdx > 0) ? (activeIdx - 1) : (route.loop ? size - 1 : 0);
+            else nextIdx = (activeIdx + 1 < size) ? (activeIdx + 1) : (route.loop ? 0 : size - 1);
         }
 
-        // Batched connecting path lines
         if (config.routeShowLines && size > 1) {
             boolean isCh = (route.scope == RouteManager.RouteScope.CRYSTAL_HOLLOWS);
-            float lr = isCh ? 0.85F : 0.20F;
-            float lg = isCh ? 0.40F : 0.92F;
-            float lb = isCh ? 1.00F : 0.82F;
-            drawPathLineBatch(nodes, route.loop, camX, camY, camZ, lr, lg, lb, 0.72F, 2.0F, false, 0, 0, 0);
+            drawPathLineBatch(nodes, route.loop, camX, camY, camZ, isCh ? 0.85F : 0.20F, isCh ? 0.40F : 0.92F, isCh ? 1.00F : 0.82F, 0.72F, 2.0F, false, 0, 0, 0);
         }
 
-        // Draw current target node, next node, and nearby marked Stop Points
         for (int i = 0; i < size; i++) {
             RouteManager.PathNode n = nodes.get(i);
             boolean isCurrent = (i == activeIdx);
             boolean isNext = (i == nextIdx && size > 1 && nextIdx != activeIdx);
-
             if (!isCurrent && !isNext && !n.stopPoint) continue;
 
             double dist = CompassTracker.distance3D(camX, camY, camZ, n.x, n.y, n.z);
@@ -213,7 +250,6 @@ public class BeaconRenderer {
                     drawCleanFloatingLabel(mc, "Next #" + (i + 1), (int) Math.round(dist) + "m", n.x - camX, (n.y + 1.4) - camY, n.z - camZ, dist, 0xFFFFD833);
                 }
             } else {
-                // Marked stop point / vein along the route
                 drawBoxOutline((n.x - 0.35) - camX, n.y - camY, (n.z - 0.35) - camZ, 0.7, 0.30F, 0.85F, 1.0F, 0.65F, 1.4F);
                 if (dist <= 32.0) {
                     drawCleanFloatingLabel(mc, "#" + (i + 1), (int) Math.round(dist) + "m", n.x - camX, (n.y + 1.3) - camY, n.z - camZ, dist, 0xFF66DDFF);
@@ -223,14 +259,12 @@ public class BeaconRenderer {
     }
 
     private void drawPathLineBatch(
-            List<RouteManager.PathNode> nodes,
-            boolean closeLoop,
+            List<RouteManager.PathNode> nodes, boolean closeLoop,
             double camX, double camY, double camZ,
             float r, float g, float b, float a, float width,
             boolean linkToPlayer, double px, double py, double pz
     ) {
         if (nodes.isEmpty()) return;
-
         GlStateManager.pushMatrix();
         GlStateManager.disableTexture2D();
         GlStateManager.disableLighting();
@@ -247,23 +281,17 @@ public class BeaconRenderer {
         for (int i = 0; i < nodes.size() - 1; i++) {
             RouteManager.PathNode n1 = nodes.get(i);
             RouteManager.PathNode n2 = nodes.get(i + 1);
-            addLine(wr, n1.x - camX, (n1.y + 0.4) - camY, n1.z - camZ,
-                    n2.x - camX, (n2.y + 0.4) - camY, n2.z - camZ, r, g, b, a);
+            addLine(wr, n1.x - camX, (n1.y + 0.4) - camY, n1.z - camZ, n2.x - camX, (n2.y + 0.4) - camY, n2.z - camZ, r, g, b, a);
         }
-
         if (closeLoop && nodes.size() > 2) {
             RouteManager.PathNode last = nodes.get(nodes.size() - 1);
             RouteManager.PathNode first = nodes.get(0);
-            addLine(wr, last.x - camX, (last.y + 0.4) - camY, last.z - camZ,
-                    first.x - camX, (first.y + 0.4) - camY, first.z - camZ, r, g, b, a * 0.65F);
+            addLine(wr, last.x - camX, (last.y + 0.4) - camY, last.z - camZ, first.x - camX, (first.y + 0.4) - camY, first.z - camZ, r, g, b, a * 0.65F);
         }
-
         if (linkToPlayer) {
             RouteManager.PathNode last = nodes.get(nodes.size() - 1);
-            addLine(wr, last.x - camX, (last.y + 0.4) - camY, last.z - camZ,
-                    px - camX, py - camY, pz - camZ, 1.0F, 0.80F, 0.20F, 0.90F);
+            addLine(wr, last.x - camX, (last.y + 0.4) - camY, last.z - camZ, px - camX, py - camY, pz - camZ, 1.0F, 0.80F, 0.20F, 0.90F);
         }
-
         tess.draw();
 
         GL11.glLineWidth(1.0F);
@@ -288,7 +316,6 @@ public class BeaconRenderer {
             if (n.contains("corleone")) return new float[]{1.0F, 0.55F, 0.12F};
             if (n.contains("nucleus")) return new float[]{0.95F, 0.95F, 1.0F};
         }
-
         switch (config.beamColorIndex) {
             case 1: return new float[]{0.22F, 0.95F, 0.38F};
             case 2: return new float[]{1.0F, 0.82F, 0.12F};
@@ -319,12 +346,9 @@ public class BeaconRenderer {
         double renderDist = dist;
         if (dist > 60.0) {
             double ratio = 60.0 / dist;
-            x *= ratio;
-            y *= ratio;
-            z *= ratio;
+            x *= ratio; y *= ratio; z *= ratio;
             renderDist = 60.0;
         }
-
         float scale = (float) (Math.max(renderDist, 6.0) * 0.0026 + 0.014);
 
         GlStateManager.pushMatrix();
@@ -342,12 +366,9 @@ public class BeaconRenderer {
         GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
         GlStateManager.enableTexture2D();
 
-        int w1 = fr.getStringWidth(line1);
-        fr.drawStringWithShadow(line1, -w1 / 2.0F, -10.0F, nameColor);
-
+        fr.drawStringWithShadow(line1, -fr.getStringWidth(line1) / 2.0F, -10.0F, nameColor);
         if (line2 != null && !line2.isEmpty()) {
-            int w2 = fr.getStringWidth(line2);
-            fr.drawStringWithShadow(line2, -w2 / 2.0F, 0.0F, 0xFFEFEFEF);
+            fr.drawStringWithShadow(line2, -fr.getStringWidth(line2) / 2.0F, 0.0F, 0xFFEFEFEF);
         }
 
         GlStateManager.depthMask(true);
@@ -370,11 +391,7 @@ public class BeaconRenderer {
 
         Tessellator tess = Tessellator.getInstance();
         WorldRenderer wr = tess.getWorldRenderer();
-        double minX = x - radius;
-        double maxX = x + radius;
-        double minZ = z - radius;
-        double maxZ = z + radius;
-        double maxY = y + height;
+        double minX = x - radius, maxX = x + radius, minZ = z - radius, maxZ = z + radius, maxY = y + height;
 
         wr.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
         wr.pos(minX, y, minZ).color(r, g, b, a).endVertex();
@@ -409,11 +426,19 @@ public class BeaconRenderer {
     }
 
     private void drawFilledBox(double x, double y, double z, double size, float r, float g, float b, float a) {
+        drawFilledBoxInternal(x, y, z, size, r, g, b, a, false);
+    }
+
+    private void drawFilledBoxWithDepth(double x, double y, double z, double size, float r, float g, float b, float a) {
+        drawFilledBoxInternal(x, y, z, size, r, g, b, a, true);
+    }
+
+    private void drawFilledBoxInternal(double x, double y, double z, double size, float r, float g, float b, float a, boolean useDepth) {
         GlStateManager.pushMatrix();
         GlStateManager.disableTexture2D();
         GlStateManager.disableLighting();
         GlStateManager.disableCull();
-        GlStateManager.disableDepth();
+        if (!useDepth) GlStateManager.disableDepth();
         GlStateManager.depthMask(false);
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
@@ -465,10 +490,18 @@ public class BeaconRenderer {
     }
 
     private void drawBoxOutline(double x, double y, double z, double size, float r, float g, float b, float a, float lineWidth) {
+        drawBoxOutlineInternal(x, y, z, size, r, g, b, a, lineWidth, false);
+    }
+
+    private void drawBoxOutlineWithDepth(double x, double y, double z, double size, float r, float g, float b, float a, float lineWidth) {
+        drawBoxOutlineInternal(x, y, z, size, r, g, b, a, lineWidth, true);
+    }
+
+    private void drawBoxOutlineInternal(double x, double y, double z, double size, float r, float g, float b, float a, float lineWidth, boolean useDepth) {
         GlStateManager.pushMatrix();
         GlStateManager.disableTexture2D();
         GlStateManager.disableLighting();
-        GlStateManager.disableDepth();
+        if (!useDepth) GlStateManager.disableDepth();
         GlStateManager.depthMask(false);
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
@@ -507,10 +540,7 @@ public class BeaconRenderer {
 
     private void drawTracer(Entity view, float partialTicks, double tx, double ty, double tz, float r, float g, float b) {
         Vec3 look = view.getLook(partialTicks);
-        double sx = look.xCoord * 1.5;
-        double sy = view.getEyeHeight() + look.yCoord * 1.5;
-        double sz = look.zCoord * 1.5;
-        drawLine3D(sx, sy, sz, tx, ty, tz, r, g, b, 0.72F, 1.6F);
+        drawLine3D(look.xCoord * 1.5, view.getEyeHeight() + look.yCoord * 1.5, look.zCoord * 1.5, tx, ty, tz, r, g, b, 0.72F, 1.6F);
     }
 
     private void drawLine3D(double x1, double y1, double z1, double x2, double y2, double z2, float r, float g, float b, float a, float width) {

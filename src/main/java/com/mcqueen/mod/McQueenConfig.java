@@ -16,7 +16,6 @@ import java.util.Set;
 
 public class McQueenConfig {
 
-    // Kept for backward compatibility with CompassTracker
     public static class RoutePoint {
         public final int x;
         public final int y;
@@ -50,10 +49,23 @@ public class McQueenConfig {
     public static class CustomItemData {
         public String customName;
         public String note;
+        // 0 = Default, 1 = Force ON, 2 = Force OFF
+        public int glintMode;
+        // 0 = Default, 1..7 = Color presets, 8 = Chroma
+        public int glintColorIdx;
+        // -1 = Default, -2 = Chroma, >=0 = RGB hex color for Leather Armor
+        public int armorDyeColor;
 
         public CustomItemData(String customName, String note) {
+            this(customName, note, 0, 0, -1);
+        }
+
+        public CustomItemData(String customName, String note, int glintMode, int glintColorIdx, int armorDyeColor) {
             this.customName = customName == null ? "" : customName;
             this.note = note == null ? "" : note;
+            this.glintMode = glintMode;
+            this.glintColorIdx = glintColorIdx;
+            this.armorDyeColor = armorDyeColor;
         }
     }
 
@@ -62,7 +74,7 @@ public class McQueenConfig {
     };
 
     public static final String[] INV_BTN_STYLES = {
-            "NEU Dark", "Matte", "Gold Rim"
+            "NEU Dark", "Vanilla Slot", "Matte NEF", "Gold Ornate", "Transparent"
     };
 
     public static final String[] ENCHANT_COLOR_NAMES = {
@@ -71,6 +83,14 @@ public class McQueenConfig {
 
     public static final String[] ENCHANT_COLOR_CODES = {
             "\u00a7d\u00a7l", "\u00a76", "\u00a7b", "\u00a7c", "\u00a7a", "\u00a76\u00a7l"
+    };
+
+    public static final String[] GLINT_MODE_NAMES = {
+            "Default", "Force ON", "Force OFF"
+    };
+
+    public static final String[] GLINT_COLOR_NAMES = {
+            "Default", "Aqua", "Gold", "Red", "Green", "Pink", "Purple", "White", "Chroma"
     };
 
     // Core & Visuals (v2.0)
@@ -86,15 +106,16 @@ public class McQueenConfig {
     public boolean autoHideFinished = true;
     public boolean debugMode = false;
 
-    // Crystal Hollows Utilities (v2.0)
+    // Crystal Hollows Utilities (v2.0 + v5.0)
     public boolean blockScanEnabled = true;
     public boolean metalDetectorEnabled = true;
     public boolean rareMobRadarEnabled = true;
     public boolean chestEspEnabled = true;
     public boolean chatCoordsEnabled = true;
     public boolean routeEnabled = false;
+    public boolean fullBlockGemstonePanes = true;
 
-    // HUDs & Positions (v2.0)
+    // HUDs & Positions (v2.0 + v5.0)
     public boolean timerHudEnabled = true;
     public int hudX = 10;
     public int hudY = 10;
@@ -104,36 +125,47 @@ public class McQueenConfig {
     public int checklistX = 10;
     public int checklistY = 34;
 
+    // v5.0 Pinned Recipe Live Material Tracker HUD
+    public boolean pinnedRecipeHudEnabled = true;
+    public String pinnedRecipeId = "";
+    public int pinnedRecipeVariant = 0;
+    public int pinnedHudX = 10;
+    public int pinnedHudY = 82;
+
     // v3.0 Route Recorder Settings
     public boolean routesRenderEnabled = true;
     public boolean routeShowLines = true;
     public boolean routeLoopDefault = true;
     public float routeRecordSpacing = 3.0F;
 
-    // v3.0 / v4.0 Inventory Quick Buttons
+    // v3.0 - v5.0 Inventory Quick Buttons
     public boolean invButtonsEnabled = true;
     public boolean invButtonsInChests = false;
     public boolean invButtonGridSnap = true;
     public int invButtonStyle = 0;
     public final List<InvButton> invButtons = new ArrayList<InvButton>();
 
-    // v3.0 / v4.0 Recipe Panel & NEU Bottom Toolbar
+    // v4.0 - v5.0 Recipe Panel, NEU Bottom Toolbar & Quick Forge
     public boolean recipePanelEnabled = true;
     public boolean recipePanelCollapsed = false;
     public boolean recipePanelInChests = true;
     public int recipePanelCols = 7;
     public boolean toolbarEnabled = true;
+    public boolean toolbarQuickCommands = true;
     public boolean searchHighlightEnabled = true;
+    public boolean recipeUsesTapMode = false; // false = Tap opens Recipe (R), true = Tap opens Uses (U)
+    public int quickForgeLevel = 0; // HotM Quick Forge 0..20
     public final Set<String> favoriteItems = new HashSet<String>();
 
-    // v4.0 Slot Locking & Binding (L key)
+    // v4.0 - v5.0 Slot Locking & Binding (L key + 1-Tap Mobile Lock Mode)
     public boolean slotLockEnabled = true;
     public boolean slotLockInMenus = true;
     public final Set<Integer> lockedSlots = new HashSet<Integer>();
-    public final Map<Integer, Integer> slotBindings = new HashMap<Integer, Integer>(); // invSlot (9..35) -> hotbar (0..8)
+    public final Map<Integer, Integer> slotBindings = new HashMap<Integer, Integer>();
 
-    // v4.0 Item Customizer
+    // v4.0 - v5.0 Full NEU Item Customizer
     public boolean customizerEnabled = true;
+    public boolean showCustomHotbarName = true;
     public final Map<String, CustomItemData> customItems = new HashMap<String, CustomItemData>();
 
     // v4.0 Custom Enchant Colors
@@ -151,17 +183,13 @@ public class McQueenConfig {
 
     public McQueenConfig() {
         File dir = new File(Minecraft.getMinecraft().mcDataDir, "config");
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
+        if (!dir.exists()) dir.mkdirs();
         this.configFile = new File(dir, "mcqueensmod.cfg");
         load();
     }
 
     public String getColorPresetName() {
-        int idx = beamColorIndex;
-        if (idx < 0 || idx >= COLOR_NAMES.length) idx = 0;
-        return COLOR_NAMES[idx];
+        return COLOR_NAMES[clampInt(beamColorIndex, 0, COLOR_NAMES.length - 1)];
     }
 
     public void cycleBeamColor() {
@@ -170,9 +198,7 @@ public class McQueenConfig {
     }
 
     public String getInvButtonStyleName() {
-        int idx = invButtonStyle;
-        if (idx < 0 || idx >= INV_BTN_STYLES.length) idx = 0;
-        return INV_BTN_STYLES[idx];
+        return INV_BTN_STYLES[clampInt(invButtonStyle, 0, INV_BTN_STYLES.length - 1)];
     }
 
     public void cycleInvButtonStyle() {
@@ -182,9 +208,7 @@ public class McQueenConfig {
 
     public void cycleRecipeCols() {
         recipePanelCols++;
-        if (recipePanelCols > 8 || recipePanelCols < 4) {
-            recipePanelCols = 4;
-        }
+        if (recipePanelCols > 8 || recipePanelCols < 4) recipePanelCols = 4;
         save();
     }
 
@@ -193,6 +217,23 @@ public class McQueenConfig {
         else if (routeRecordSpacing < 4.0F) routeRecordSpacing = 5.0F;
         else routeRecordSpacing = 2.0F;
         save();
+    }
+
+    public void stepQuickForgeLevel(int delta) {
+        quickForgeLevel = clampInt(quickForgeLevel + delta, 0, 20);
+        save();
+    }
+
+    public double getQuickForgeReductionPercent() {
+        if (quickForgeLevel <= 0) return 0.0;
+        if (quickForgeLevel >= 20) return 30.0;
+        return 10.0 + (quickForgeLevel * 0.5);
+    }
+
+    public int applyQuickForgeSeconds(int baseSeconds) {
+        if (baseSeconds <= 0 || quickForgeLevel <= 0) return baseSeconds;
+        double mult = 1.0 - (getQuickForgeReductionPercent() / 100.0);
+        return Math.max(1, (int) Math.round(baseSeconds * mult));
     }
 
     public String getUltimateColorName() {
@@ -242,6 +283,25 @@ public class McQueenConfig {
         return added;
     }
 
+    // --- Pinned Recipe ---
+
+    public boolean isRecipePinned(String id) {
+        return id != null && !id.isEmpty() && id.equalsIgnoreCase(pinnedRecipeId);
+    }
+
+    public void setPinnedRecipe(String id, int variant) {
+        this.pinnedRecipeId = (id == null) ? "" : id.toUpperCase();
+        this.pinnedRecipeVariant = Math.max(0, variant);
+        this.pinnedRecipeHudEnabled = !this.pinnedRecipeId.isEmpty();
+        save();
+    }
+
+    public void clearPinnedRecipe() {
+        this.pinnedRecipeId = "";
+        this.pinnedRecipeVariant = 0;
+        save();
+    }
+
     // --- Slot Locking & Binding ---
 
     public boolean isSlotLocked(int playerSlotIdx) {
@@ -262,7 +322,6 @@ public class McQueenConfig {
     }
 
     public void bindSlots(int invSlot, int hotbarSlot) {
-        // Remove any existing binding on either slot
         unbindSlot(invSlot);
         unbindSlot(hotbarSlot);
         slotBindings.put(invSlot, hotbarSlot);
@@ -278,9 +337,7 @@ public class McQueenConfig {
                 break;
             }
         }
-        if (keyToRemove != null) {
-            slotBindings.remove(keyToRemove);
-        }
+        if (keyToRemove != null) slotBindings.remove(keyToRemove);
         save();
     }
 
@@ -310,10 +367,11 @@ public class McQueenConfig {
             invButtons.add(new InvButton("Bazaar", "/bz", "skull:bazaar", -24, 94, true));
             invButtons.add(new InvButton("Ender Chest", "/ec", "minecraft:ender_chest", -24, 117, true));
             invButtons.add(new InvButton("Wardrobe", "/wardrobe", "minecraft:golden_chestplate", -24, 140, true));
-            // Top bar
-            invButtons.add(new InvButton("Clear Beacons", "/mq c", "minecraft:barrier", 2, -24, true));
-            invButtons.add(new InvButton("Share Coords", "/mq s", "minecraft:compass", 25, -24, true));
-            invButtons.add(new InvButton("McQueen Menu", "/mq", "skull:settings", 48, -24, true));
+            // Inner 2x2 Crafting Area (NEU Style)
+            invButtons.add(new InvButton("Crafting Table", "/craft", "minecraft:crafting_table", 86, 24, true));
+            invButtons.add(new InvButton("Pets", "/pets", "skull:pets", 108, 24, true));
+            invButtons.add(new InvButton("Clear Beacons", "/mq c", "minecraft:barrier", 86, 46, true));
+            invButtons.add(new InvButton("Share Coords", "/mq s", "minecraft:compass", 108, 46, true));
         } else if (preset == 2) {
             // Slayer & Dungeon
             invButtons.add(new InvButton("Dungeon Hub", "/warp dhub", "skull:dungeon_hub", -24, 2, true));
@@ -323,29 +381,30 @@ public class McQueenConfig {
             invButtons.add(new InvButton("Pets", "/pets", "skull:pets", -24, 94, true));
             invButtons.add(new InvButton("Storage", "/storage", "skull:storage", -24, 117, true));
             invButtons.add(new InvButton("Bazaar", "/bz", "skull:bazaar", -24, 140, true));
-            invButtons.add(new InvButton("Auction House", "/ah", "skull:auction", 2, -24, true));
-            invButtons.add(new InvButton("Craft", "/craft", "minecraft:crafting_table", 25, -24, true));
+            invButtons.add(new InvButton("Auction House", "/ah", "skull:auction", 86, 24, true));
+            invButtons.add(new InvButton("Craft", "/craft", "minecraft:crafting_table", 108, 24, true));
         } else {
-            // Preset 0: NEU Classic (Matches NEU Inventory Toolbar + Side Column)
-            // Left Edge: Core Menus
-            invButtons.add(new InvButton("SkyBlock Hub", "/warp hub", "skull:hub", -24, 2, true));
-            invButtons.add(new InvButton("Private Island", "/warp home", "skull:island", -24, 25, true));
-            invButtons.add(new InvButton("Dungeon Hub", "/warp dhub", "skull:dungeon_hub", -24, 48, true));
-            invButtons.add(new InvButton("Crystal Nucleus", "/warp cn", "skull:nucleus", -24, 71, true));
-            invButtons.add(new InvButton("Bazaar", "/bz", "skull:bazaar", -24, 94, true));
-            invButtons.add(new InvButton("Auction House", "/ah", "skull:auction", -24, 117, true));
-            invButtons.add(new InvButton("Storage / EC", "/ec", "minecraft:ender_chest", -24, 140, true));
-            // Top Edge: Quick Actions
-            invButtons.add(new InvButton("Crafting Table", "/craft", "minecraft:crafting_table", 2, -24, true));
-            invButtons.add(new InvButton("Wardrobe", "/wardrobe", "minecraft:diamond_chestplate", 25, -24, true));
-            invButtons.add(new InvButton("Pets", "/pets", "skull:pets", 48, -24, true));
-            invButtons.add(new InvButton("Clear Beacons", "/mq c", "minecraft:barrier", 132, -24, true));
-            invButtons.add(new InvButton("McQueen Menu", "/mq", "skull:settings", 155, -24, true));
+            // Preset 0: Exact NEU Classic (Top Row + Inner 2x2 + Right Column)
+            invButtons.add(new InvButton("SkyBlock Hub", "/warp hub", "skull:hub", 180, 2, true));
+            invButtons.add(new InvButton("Private Island", "/warp home", "skull:island", 180, 25, true));
+            invButtons.add(new InvButton("Dungeon Hub", "/warp dhub", "skull:dungeon_hub", 180, 48, true));
+            invButtons.add(new InvButton("Crystal Nucleus", "/warp cn", "skull:nucleus", 180, 71, true));
+            invButtons.add(new InvButton("Bazaar", "/bz", "skull:bazaar", 180, 94, true));
+            invButtons.add(new InvButton("Auction House", "/ah", "skull:auction", 180, 117, true));
+            invButtons.add(new InvButton("Storage / EC", "/ec", "minecraft:ender_chest", 180, 140, true));
+            // Inner 2x2 Crafting Area (Zero overlap with potion boxes!)
+            invButtons.add(new InvButton("Crafting Table", "/craft", "minecraft:crafting_table", 86, 24, true));
+            invButtons.add(new InvButton("Wardrobe", "/wardrobe", "minecraft:diamond_chestplate", 108, 24, true));
+            invButtons.add(new InvButton("Pets", "/pets", "skull:pets", 86, 46, true));
+            invButtons.add(new InvButton("McQueen Menu", "/mq", "skull:settings", 108, 46, true));
+            // Top Edge
+            invButtons.add(new InvButton("Clear Beacons", "/mq c", "minecraft:barrier", 2, -24, true));
+            invButtons.add(new InvButton("Share Coords", "/mq s", "minecraft:compass", 25, -24, true));
         }
     }
 
     public String exportInvButtons() {
-        StringBuilder sb = new StringBuilder("MQBTN4:");
+        StringBuilder sb = new StringBuilder("MQBTN5:");
         for (int i = 0; i < invButtons.size(); i++) {
             InvButton b = invButtons.get(i);
             if (i > 0) sb.append(";;");
@@ -362,7 +421,7 @@ public class McQueenConfig {
     public boolean importInvButtons(String raw) {
         if (raw == null) return false;
         String s = raw.trim();
-        if (s.startsWith("MQBTN4:")) s = s.substring(7);
+        if (s.startsWith("MQBTN5:") || s.startsWith("MQBTN4:")) s = s.substring(7);
         if (s.isEmpty()) return false;
         List<InvButton> parsed = parseInvButtonsString(s);
         if (parsed.isEmpty()) return false;
@@ -380,15 +439,12 @@ public class McQueenConfig {
             String[] parts = entry.split("\\|", -1);
             if (parts.length >= 6) {
                 try {
-                    String label = unescape(parts[0]);
-                    String cmd = unescape(parts[1]);
-                    String icon = unescape(parts[2]);
-                    int rx = Integer.parseInt(parts[3].trim());
-                    int ry = Integer.parseInt(parts[4].trim());
-                    boolean en = Boolean.parseBoolean(parts[5].trim());
-                    out.add(new InvButton(label, cmd, icon, rx, ry, en));
-                } catch (NumberFormatException ignored) {
-                }
+                    out.add(new InvButton(
+                            unescape(parts[0]), unescape(parts[1]), unescape(parts[2]),
+                            Integer.parseInt(parts[3].trim()), Integer.parseInt(parts[4].trim()),
+                            Boolean.parseBoolean(parts[5].trim())
+                    ));
+                } catch (NumberFormatException ignored) {}
             }
         }
         return out;
@@ -424,6 +480,7 @@ public class McQueenConfig {
             chestEspEnabled = getBool(p, "chestEspEnabled", true);
             chatCoordsEnabled = getBool(p, "chatCoordsEnabled", true);
             routeEnabled = getBool(p, "routeEnabled", false);
+            fullBlockGemstonePanes = getBool(p, "fullBlockGemstonePanes", true);
 
             timerHudEnabled = getBool(p, "timerHudEnabled", true);
             hudX = getInt(p, "hudX", 10);
@@ -433,6 +490,12 @@ public class McQueenConfig {
             lobbyDayEnabled = getBool(p, "lobbyDayEnabled", true);
             checklistX = getInt(p, "checklistX", 10);
             checklistY = getInt(p, "checklistY", 34);
+
+            pinnedRecipeHudEnabled = getBool(p, "pinnedRecipeHudEnabled", true);
+            pinnedRecipeId = p.getProperty("pinnedRecipeId", "").trim();
+            pinnedRecipeVariant = Math.max(0, getInt(p, "pinnedRecipeVariant", 0));
+            pinnedHudX = getInt(p, "pinnedHudX", 10);
+            pinnedHudY = getInt(p, "pinnedHudY", 82);
 
             routesRenderEnabled = getBool(p, "routesRenderEnabled", true);
             routeShowLines = getBool(p, "routeShowLines", true);
@@ -447,18 +510,18 @@ public class McQueenConfig {
 
             invButtons.clear();
             String rawBtns = p.getProperty("invButtons", null);
-            if (rawBtns == null) {
-                resetDefaultInvButtons();
-            } else {
-                invButtons.addAll(parseInvButtonsString(rawBtns));
-            }
+            if (rawBtns == null) resetDefaultInvButtons();
+            else invButtons.addAll(parseInvButtonsString(rawBtns));
 
             recipePanelEnabled = getBool(p, "recipePanelEnabled", true);
             recipePanelCollapsed = getBool(p, "recipePanelCollapsed", false);
             recipePanelInChests = getBool(p, "recipePanelInChests", true);
             recipePanelCols = clampInt(getInt(p, "recipePanelCols", 7), 4, 8);
             toolbarEnabled = getBool(p, "toolbarEnabled", true);
+            toolbarQuickCommands = getBool(p, "toolbarQuickCommands", true);
             searchHighlightEnabled = getBool(p, "searchHighlightEnabled", true);
+            recipeUsesTapMode = getBool(p, "recipeUsesTapMode", false);
+            quickForgeLevel = clampInt(getInt(p, "quickForgeLevel", 0), 0, 20);
 
             favoriteItems.clear();
             String rawFav = p.getProperty("favoriteItems", "");
@@ -468,7 +531,6 @@ public class McQueenConfig {
                 }
             }
 
-            // v4.0 Slot Locking & Binding
             slotLockEnabled = getBool(p, "slotLockEnabled", true);
             slotLockInMenus = getBool(p, "slotLockInMenus", true);
             lockedSlots.clear();
@@ -491,28 +553,36 @@ public class McQueenConfig {
                         try {
                             int inv = Integer.parseInt(kv[0].trim());
                             int hb = Integer.parseInt(kv[1].trim());
-                            if (inv >= 9 && inv < 36 && hb >= 0 && hb <= 8) {
-                                slotBindings.put(inv, hb);
-                            }
+                            if (inv >= 9 && inv < 36 && hb >= 0 && hb <= 8) slotBindings.put(inv, hb);
                         } catch (NumberFormatException ignored) {}
                     }
                 }
             }
 
-            // v4.0 Item Customizer
             customizerEnabled = getBool(p, "customizerEnabled", true);
+            showCustomHotbarName = getBool(p, "showCustomHotbarName", true);
             customItems.clear();
             String rawCust = p.getProperty("customItems", "");
             if (!rawCust.trim().isEmpty()) {
                 for (String entry : rawCust.split(";;")) {
                     String[] parts = entry.split("\\|", -1);
-                    if (parts.length >= 3) {
+                    if (parts.length >= 6) {
+                        try {
+                            customItems.put(parts[0].trim(), new CustomItemData(
+                                    parts[1], parts[2],
+                                    clampInt(Integer.parseInt(parts[3].trim()), 0, 2),
+                                    clampInt(Integer.parseInt(parts[4].trim()), 0, GLINT_COLOR_NAMES.length - 1),
+                                    Integer.parseInt(parts[5].trim())
+                            ));
+                        } catch (NumberFormatException ignored) {
+                            customItems.put(parts[0].trim(), new CustomItemData(parts[1], parts[2]));
+                        }
+                    } else if (parts.length >= 3) {
                         customItems.put(parts[0].trim(), new CustomItemData(parts[1], parts[2]));
                     }
                 }
             }
 
-            // v4.0 Custom Enchant Colors
             enchantColorsEnabled = getBool(p, "enchantColorsEnabled", true);
             highlightUltimateEnchants = getBool(p, "highlightUltimateEnchants", true);
             highlightMaxedEnchants = getBool(p, "highlightMaxedEnchants", true);
@@ -555,6 +625,7 @@ public class McQueenConfig {
         p.setProperty("chestEspEnabled", String.valueOf(chestEspEnabled));
         p.setProperty("chatCoordsEnabled", String.valueOf(chatCoordsEnabled));
         p.setProperty("routeEnabled", String.valueOf(routeEnabled));
+        p.setProperty("fullBlockGemstonePanes", String.valueOf(fullBlockGemstonePanes));
 
         p.setProperty("timerHudEnabled", String.valueOf(timerHudEnabled));
         p.setProperty("hudX", String.valueOf(hudX));
@@ -564,6 +635,12 @@ public class McQueenConfig {
         p.setProperty("lobbyDayEnabled", String.valueOf(lobbyDayEnabled));
         p.setProperty("checklistX", String.valueOf(checklistX));
         p.setProperty("checklistY", String.valueOf(checklistY));
+
+        p.setProperty("pinnedRecipeHudEnabled", String.valueOf(pinnedRecipeHudEnabled));
+        p.setProperty("pinnedRecipeId", pinnedRecipeId == null ? "" : pinnedRecipeId);
+        p.setProperty("pinnedRecipeVariant", String.valueOf(pinnedRecipeVariant));
+        p.setProperty("pinnedHudX", String.valueOf(pinnedHudX));
+        p.setProperty("pinnedHudY", String.valueOf(pinnedHudY));
 
         p.setProperty("routesRenderEnabled", String.valueOf(routesRenderEnabled));
         p.setProperty("routeShowLines", String.valueOf(routeShowLines));
@@ -593,7 +670,10 @@ public class McQueenConfig {
         p.setProperty("recipePanelInChests", String.valueOf(recipePanelInChests));
         p.setProperty("recipePanelCols", String.valueOf(recipePanelCols));
         p.setProperty("toolbarEnabled", String.valueOf(toolbarEnabled));
+        p.setProperty("toolbarQuickCommands", String.valueOf(toolbarQuickCommands));
         p.setProperty("searchHighlightEnabled", String.valueOf(searchHighlightEnabled));
+        p.setProperty("recipeUsesTapMode", String.valueOf(recipeUsesTapMode));
+        p.setProperty("quickForgeLevel", String.valueOf(quickForgeLevel));
 
         StringBuilder favSb = new StringBuilder();
         for (String fid : favoriteItems) {
@@ -620,12 +700,17 @@ public class McQueenConfig {
         p.setProperty("slotBindings", bindSb.toString());
 
         p.setProperty("customizerEnabled", String.valueOf(customizerEnabled));
+        p.setProperty("showCustomHotbarName", String.valueOf(showCustomHotbarName));
         StringBuilder custSb = new StringBuilder();
         for (Map.Entry<String, CustomItemData> e : customItems.entrySet()) {
             if (custSb.length() > 0) custSb.append(";;");
+            CustomItemData d = e.getValue();
             custSb.append(escape(e.getKey())).append("|")
-                    .append(escape(e.getValue().customName)).append("|")
-                    .append(escape(e.getValue().note));
+                    .append(escape(d.customName)).append("|")
+                    .append(escape(d.note)).append("|")
+                    .append(d.glintMode).append("|")
+                    .append(d.glintColorIdx).append("|")
+                    .append(d.armorDyeColor);
         }
         p.setProperty("customItems", custSb.toString());
 
@@ -645,7 +730,7 @@ public class McQueenConfig {
         FileOutputStream fos = null;
         try {
             fos = new FileOutputStream(configFile);
-            p.store(fos, "McQueen's mod [Fakepixel] v4.0 Config");
+            p.store(fos, "McQueen's mod [Fakepixel] v5.0 Config");
         } catch (IOException ignored) {
         } finally {
             if (fos != null) {

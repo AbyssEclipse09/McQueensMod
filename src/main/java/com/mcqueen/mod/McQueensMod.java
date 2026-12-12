@@ -8,6 +8,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.network.play.server.S05PacketSpawnPosition;
 import net.minecraft.util.BlockPos;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraftforge.client.ClientCommandHandler;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.WorldEvent;
@@ -27,7 +28,21 @@ public class McQueensMod {
 
     public static final String MODID = "mcqueensmod";
     public static final String NAME = "McQueen's mod [Fakepixel]";
-    public static final String VERSION = "4.0";
+    public static final String VERSION = "5.0";
+
+    public static class NpcWaypoint {
+        public final String name;
+        public final String island;
+        public final int x, y, z;
+
+        public NpcWaypoint(String name, String island, int x, int y, int z) {
+            this.name = name;
+            this.island = island;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+    }
 
     private static final String PIPELINE_HANDLER_NAME = "mcqueen_spawn_handler";
 
@@ -36,6 +51,7 @@ public class McQueensMod {
     public static boolean openCustomizerNextTick = false;
     public static RecipeDatabase.RecipeEntry pendingRecipeToOpen = null;
     public static boolean pendingRecipeUsesMode = false;
+    public static NpcWaypoint activeNpcWaypoint = null;
 
     private McQueenConfig config;
     private CrystalState crystalState;
@@ -48,6 +64,21 @@ public class McQueensMod {
     private ItemCustomizer itemCustomizer;
     private BeaconRenderer beaconRenderer;
     private HudRenderer hudRenderer;
+
+    public static void setNpcWaypoint(String name, String island, int x, int y, int z) {
+        activeNpcWaypoint = new NpcWaypoint(name, island, x, y, z);
+        CompassTracker.sendChat(EnumChatFormatting.GREEN + "NPC Waypoint set: " + EnumChatFormatting.AQUA + name
+                + EnumChatFormatting.GRAY + " (" + island + " @ " + x + ", " + y + ", " + z + ")");
+    }
+
+    public static void clearNpcWaypoint(boolean arrived) {
+        if (activeNpcWaypoint != null) {
+            if (arrived) {
+                CompassTracker.sendChat(EnumChatFormatting.GREEN + "Arrived at NPC: " + EnumChatFormatting.AQUA + activeNpcWaypoint.name);
+            }
+            activeNpcWaypoint = null;
+        }
+    }
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
@@ -62,7 +93,7 @@ public class McQueensMod {
         slotLockManager = new SlotLockManager(config);
         itemCustomizer = new ItemCustomizer(config);
         beaconRenderer = new BeaconRenderer(config, crystalState, tracker, utilities, routeManager);
-        hudRenderer = new HudRenderer(config, crystalState, tracker, utilities, routeManager);
+        hudRenderer = new HudRenderer(config, crystalState, tracker, utilities, routeManager, recipeDb);
 
         MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.register(tracker);
@@ -121,17 +152,13 @@ public class McQueensMod {
 
     @SubscribeEvent
     public void onConnected(FMLNetworkEvent.ClientConnectedToServerEvent event) {
-        if (event.manager != null) {
-            injectPipeline(event.manager);
-        }
+        if (event.manager != null) injectPipeline(event.manager);
     }
 
     private void ensurePacketHandler(Minecraft mc) {
         if (mc.getNetHandler() == null) return;
         NetworkManager nm = mc.getNetHandler().getNetworkManager();
-        if (nm != null) {
-            injectPipeline(nm);
-        }
+        if (nm != null) injectPipeline(nm);
     }
 
     private void injectPipeline(NetworkManager manager) {
@@ -142,17 +169,12 @@ public class McQueensMod {
             if (pipeline.get("packet_handler") != null) {
                 pipeline.addBefore("packet_handler", PIPELINE_HANDLER_NAME, new SpawnPacketHandler(tracker));
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) {}
     }
 
     private static class SpawnPacketHandler extends ChannelInboundHandlerAdapter {
-
         private final CompassTracker tracker;
-
-        SpawnPacketHandler(CompassTracker tracker) {
-            this.tracker = tracker;
-        }
+        SpawnPacketHandler(CompassTracker tracker) { this.tracker = tracker; }
 
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
