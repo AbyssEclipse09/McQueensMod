@@ -17,12 +17,20 @@ public class HudRenderer {
     private final CrystalState crystalState;
     private final CompassTracker tracker;
     private final HollowsUtilities utilities;
+    private final RouteManager routeManager;
 
-    public HudRenderer(McQueenConfig config, CrystalState crystalState, CompassTracker tracker, HollowsUtilities utilities) {
+    public HudRenderer(
+            McQueenConfig config,
+            CrystalState crystalState,
+            CompassTracker tracker,
+            HollowsUtilities utilities,
+            RouteManager routeManager
+    ) {
         this.config = config;
         this.crystalState = crystalState;
         this.tracker = tracker;
         this.utilities = utilities;
+        this.routeManager = routeManager;
     }
 
     @SubscribeEvent
@@ -38,24 +46,23 @@ public class HudRenderer {
         boolean preview = mc.currentScreen != null && "McQueenGui".equals(mc.currentScreen.getClass().getSimpleName());
         boolean inCH = crystalState.isInCrystalHollows();
 
-        // Hide HUDs outside Crystal Hollows unless user is inside /mq menu previewing positions
-        if (!inCH && !preview) return;
+        int routeHudX = config.hudX;
+        int routeHudY = config.hudY;
 
-        // 1. Wishing Compass 20s Timer HUD
-        if (config.timerHudEnabled) {
-            double left = tracker.getCooldownSecondsLeft();
-            String text;
-            if (left > 0.05) {
-                EnumChatFormatting col = left <= 5.0 ? EnumChatFormatting.YELLOW : EnumChatFormatting.RED;
-                text = EnumChatFormatting.AQUA + "Compass: " + col + String.format(Locale.US, "%.1fs", left);
-            } else {
-                text = EnumChatFormatting.AQUA + "Compass: " + EnumChatFormatting.GREEN + "Ready!";
+        // 1. Crystal Hollows HUDs (Hidden outside CH unless previewing inside /mq)
+        if (inCH || preview) {
+            if (config.timerHudEnabled) {
+                double left = tracker.getCooldownSecondsLeft();
+                String text;
+                if (left > 0.05) {
+                    EnumChatFormatting col = left <= 5.0 ? EnumChatFormatting.YELLOW : EnumChatFormatting.RED;
+                    text = EnumChatFormatting.AQUA + "Compass: " + col + String.format(Locale.US, "%.1fs", left);
+                } else {
+                    text = EnumChatFormatting.AQUA + "Compass: " + EnumChatFormatting.GREEN + "Ready!";
+                }
+                fr.drawStringWithShadow(text, config.hudX, config.hudY, 0xFFFFFF);
             }
-            fr.drawStringWithShadow(text, config.hudX, config.hudY, 0xFFFFFF);
-        }
 
-        // 2. Mini Nucleus Checklist + Lobby Day + Automaton Parts HUD
-        if (config.checklistHudEnabled || config.lobbyDayEnabled) {
             int cx = config.checklistX;
             int cy = config.checklistY;
 
@@ -85,7 +92,6 @@ public class HudRenderer {
                 fr.drawStringWithShadow(line, cx, cy, 0xFFFFFF);
                 cy += 10;
 
-                // Show missing Automaton Parts inside Precursor Remnants
                 if (crystalState.isInPrecursorRemnants()) {
                     List<String> missing = crystalState.getMissingAutomatonNames();
                     if (missing.isEmpty()) {
@@ -105,7 +111,6 @@ public class HudRenderer {
                     cy += 10;
                 }
 
-                // Show Jungle Key count inside Jungle when Amethyst is still Not Found
                 if (crystalState.getCurrentZone().toLowerCase().contains("jungle")
                         && !crystalState.isCrystalDone(crystalState.getAmethyst())) {
                     int keys = crystalState.getJungleKeyCount();
@@ -115,22 +120,60 @@ public class HudRenderer {
                                     + (keys == 0 ? (EnumChatFormatting.GRAY + " (Find Odawa)") : ""),
                             cx, cy, 0xFFFFFF
                     );
+                    cy += 10;
+                }
+            }
+
+            routeHudX = cx;
+            routeHudY = cy + 2;
+        }
+
+        // 2. v3.0 Live Route Recording / Active Route Status (Works anywhere in SkyBlock)
+        if (routeManager != null) {
+            if (routeManager.isRecording()) {
+                RouteManager.SavedRoute rec = routeManager.getRecordingRoute();
+                String state = routeManager.isPaused()
+                        ? (EnumChatFormatting.YELLOW + "PAUSED")
+                        : (EnumChatFormatting.RED + "REC");
+                String scope = (rec.scope == RouteManager.RouteScope.CRYSTAL_HOLLOWS)
+                        ? (EnumChatFormatting.LIGHT_PURPLE + "[CH]")
+                        : (EnumChatFormatting.GREEN + "[SB]");
+                String msg = state + " " + scope + " " + EnumChatFormatting.AQUA + rec.name
+                        + EnumChatFormatting.GRAY + " (" + rec.nodes.size() + " pts)";
+                fr.drawStringWithShadow(msg, routeHudX, routeHudY, 0xFFFFFF);
+                routeHudY += 10;
+            }
+
+            if (config.routesRenderEnabled && routeManager.getActiveRoute() != null) {
+                RouteManager.SavedRoute active = routeManager.getActiveRoute();
+                boolean allow = (active.scope == RouteManager.RouteScope.SKYBLOCK) || inCH;
+                if (allow && !active.nodes.isEmpty()) {
+                    int idx = routeManager.getActiveNodeIndex();
+                    String scope = (active.scope == RouteManager.RouteScope.CRYSTAL_HOLLOWS)
+                            ? (EnumChatFormatting.LIGHT_PURPLE + "[CH]")
+                            : (EnumChatFormatting.GREEN + "[SB]");
+                    String dir = routeManager.isActiveReversed() ? (EnumChatFormatting.YELLOW + " <") : "";
+                    String msg = EnumChatFormatting.GOLD + "Route " + scope + " " + EnumChatFormatting.AQUA + active.name
+                            + EnumChatFormatting.GRAY + " (" + (idx + 1) + "/" + active.nodes.size() + ")" + dir;
+                    fr.drawStringWithShadow(msg, routeHudX, routeHudY, 0xFFFFFF);
                 }
             }
         }
 
         // 3. Rare Mob / Fairy Grotto Alert Banner
-        String alert = utilities.getActiveAlertText();
-        if (alert != null && !alert.isEmpty()) {
-            ScaledResolution sr = new ScaledResolution(mc);
-            float scale = 1.6F;
-            GlStateManager.pushMatrix();
-            GlStateManager.scale(scale, scale, 1.0F);
-            int w = fr.getStringWidth(alert);
-            float drawX = (sr.getScaledWidth() / (2.0F * scale)) - (w / 2.0F);
-            float drawY = (sr.getScaledHeight() * 0.22F) / scale;
-            fr.drawStringWithShadow(alert, drawX, drawY, 0xFFFFFF);
-            GlStateManager.popMatrix();
+        if (inCH) {
+            String alert = utilities.getActiveAlertText();
+            if (alert != null && !alert.isEmpty()) {
+                ScaledResolution sr = new ScaledResolution(mc);
+                float scale = 1.6F;
+                GlStateManager.pushMatrix();
+                GlStateManager.scale(scale, scale, 1.0F);
+                int w = fr.getStringWidth(alert);
+                float drawX = (sr.getScaledWidth() / (2.0F * scale)) - (w / 2.0F);
+                float drawY = (sr.getScaledHeight() * 0.22F) / scale;
+                fr.drawStringWithShadow(alert, drawX, drawY, 0xFFFFFF);
+                GlStateManager.popMatrix();
+            }
         }
     }
 
