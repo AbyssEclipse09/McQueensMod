@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.mcqueen.mod"
-version = "3.0"
+version = "4.0"
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(8))
