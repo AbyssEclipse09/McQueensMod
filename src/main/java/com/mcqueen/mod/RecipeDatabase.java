@@ -156,7 +156,7 @@ public class RecipeDatabase {
 
         public RecipeEntry(String id, String displayName, String category, String rarity, String iconId, int iconMeta, String rawNbt) {
             this.id = id;
-            this.displayName = displayName;
+            this.displayName = cleanPlaceholders(displayName);
             this.cleanName = CrystalState.stripClean(displayName);
             this.category = category == null ? "Material" : category;
             this.rarity = rarity == null ? "Common" : rarity;
@@ -179,6 +179,13 @@ public class RecipeDatabase {
                     try {
                         NBTTagCompound tag = JsonToNBT.getTagFromJson(rawNbt);
                         if (tag != null) {
+                            if (tag.hasKey("SkullOwner", 10)) {
+                                NBTTagCompound so = tag.getCompoundTag("SkullOwner");
+                                if (!so.hasKey("Name", 8)) {
+                                    String sid = so.hasKey("Id", 8) ? so.getString("Id") : id;
+                                    so.setString("Name", sid == null || sid.isEmpty() ? id : sid);
+                                }
+                            }
                             stack.setTagCompound(tag);
                         }
                     } catch (Exception ignored) {
@@ -655,7 +662,7 @@ public class RecipeDatabase {
 
                 RecipeEntry entry = new RecipeEntry(id, name, category, rarity, itemId, meta, rawNbt);
                 int maxLore = Math.min(loreList.size(), 10);
-                for (int i = 0; i < maxLore; i++) entry.lore.add(loreList.get(i));
+                for (int i = 0; i < maxLore; i++) entry.lore.add(cleanPlaceholders(loreList.get(i)));
 
                 if (obj.has("recipe") && obj.get("recipe").isJsonObject()) {
                     RecipeVariant v = parseCraftingObject(obj.getAsJsonObject("recipe"));
@@ -1041,6 +1048,32 @@ public class RecipeDatabase {
         if (k.equals("crimson_isle")) return "Crimson Isle";
         if (k.equals("dungeon_hub")) return "Dungeon Hub";
         return formatPrettyName(raw);
+    }
+
+    public static String formatShortCount(int amount) {
+        if (amount >= 1000000000) return String.format(Locale.US, "%.1fB", amount / 1000000000.0).replace(".0B", "B");
+        if (amount >= 1000000) return String.format(Locale.US, "%.1fM", amount / 1000000.0).replace(".0M", "M");
+        if (amount >= 10000) return String.format(Locale.US, "%.0fK", amount / 1000.0);
+        if (amount >= 1000) return String.format(Locale.US, "%.1fK", amount / 1000.0).replace(".0K", "K");
+        return String.valueOf(amount);
+    }
+
+    public static String cleanPlaceholders(String s) {
+        if (s == null || s.isEmpty()) return "";
+        return s.replace("{LVL}", "100")
+                .replace("{0}", "X")
+                .replace("{1}", "Y")
+                .replace("{2}", "Z")
+                .replace("[HEALTH]", "HP")
+                .replace("[DEFENSE]", "DEF")
+                .replace("[STRENGTH]", "STR")
+                .replace("[INTELLIGENCE]", "INT")
+                .replace("[SPEED]", "SPD")
+                .replace("[CRIT_CHANCE]", "CC")
+                .replace("[CRIT_DAMAGE]", "CD")
+                .replace("[MAGIC_FIND]", "MF")
+                .replace("[MINING_FORTUNE]", "MFort")
+                .replace("[MINING_SPEED]", "MSpd");
     }
 
     private static String formatCoins(int amount) {

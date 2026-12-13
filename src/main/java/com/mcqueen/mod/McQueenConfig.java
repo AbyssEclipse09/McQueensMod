@@ -55,17 +55,24 @@ public class McQueenConfig {
         public int glintColorIdx;
         // -1 = Default, -2 = Chroma, >=0 = RGB hex color for Leather Armor
         public int armorDyeColor;
+        // "" = Default, or "skull:...", "minecraft:...", "repo:..." for Custom Item Image!
+        public String customIcon;
 
         public CustomItemData(String customName, String note) {
-            this(customName, note, 0, 0, -1);
+            this(customName, note, 0, 0, -1, "");
         }
 
         public CustomItemData(String customName, String note, int glintMode, int glintColorIdx, int armorDyeColor) {
+            this(customName, note, glintMode, glintColorIdx, armorDyeColor, "");
+        }
+
+        public CustomItemData(String customName, String note, int glintMode, int glintColorIdx, int armorDyeColor, String customIcon) {
             this.customName = customName == null ? "" : customName;
             this.note = note == null ? "" : note;
             this.glintMode = glintMode;
             this.glintColorIdx = glintColorIdx;
             this.armorDyeColor = armorDyeColor;
+            this.customIcon = customIcon == null ? "" : customIcon;
         }
     }
 
@@ -140,6 +147,7 @@ public class McQueenConfig {
 
     // v3.0 - v5.0 Inventory Quick Buttons
     public boolean invButtonsEnabled = true;
+    public boolean hidePotionEffects = true;
     public boolean invButtonsInChests = false;
     public boolean invButtonGridSnap = true;
     public int invButtonStyle = 0;
@@ -504,6 +512,7 @@ public class McQueenConfig {
             if (routeRecordSpacing < 1.5F || routeRecordSpacing > 10.0F) routeRecordSpacing = 3.0F;
 
             invButtonsEnabled = getBool(p, "invButtonsEnabled", true);
+            hidePotionEffects = getBool(p, "hidePotionEffects", true);
             invButtonsInChests = getBool(p, "invButtonsInChests", false);
             invButtonGridSnap = getBool(p, "invButtonGridSnap", true);
             invButtonStyle = clampInt(getInt(p, "invButtonStyle", 0), 0, INV_BTN_STYLES.length - 1);
@@ -568,11 +577,13 @@ public class McQueenConfig {
                     String[] parts = entry.split("\\|", -1);
                     if (parts.length >= 6) {
                         try {
+                            String cIcon = parts.length >= 7 ? parts[6].trim() : "";
                             customItems.put(parts[0].trim(), new CustomItemData(
                                     parts[1], parts[2],
                                     clampInt(Integer.parseInt(parts[3].trim()), 0, 2),
                                     clampInt(Integer.parseInt(parts[4].trim()), 0, GLINT_COLOR_NAMES.length - 1),
-                                    Integer.parseInt(parts[5].trim())
+                                    Integer.parseInt(parts[5].trim()),
+                                    cIcon
                             ));
                         } catch (NumberFormatException ignored) {
                             customItems.put(parts[0].trim(), new CustomItemData(parts[1], parts[2]));
@@ -648,6 +659,7 @@ public class McQueenConfig {
         p.setProperty("routeRecordSpacing", String.valueOf(routeRecordSpacing));
 
         p.setProperty("invButtonsEnabled", String.valueOf(invButtonsEnabled));
+        p.setProperty("hidePotionEffects", String.valueOf(hidePotionEffects));
         p.setProperty("invButtonsInChests", String.valueOf(invButtonsInChests));
         p.setProperty("invButtonGridSnap", String.valueOf(invButtonGridSnap));
         p.setProperty("invButtonStyle", String.valueOf(invButtonStyle));
@@ -710,7 +722,8 @@ public class McQueenConfig {
                     .append(escape(d.note)).append("|")
                     .append(d.glintMode).append("|")
                     .append(d.glintColorIdx).append("|")
-                    .append(d.armorDyeColor);
+                    .append(d.armorDyeColor).append("|")
+                    .append(escape(d.customIcon));
         }
         p.setProperty("customItems", custSb.toString());
 
@@ -730,7 +743,7 @@ public class McQueenConfig {
         FileOutputStream fos = null;
         try {
             fos = new FileOutputStream(configFile);
-            p.store(fos, "McQueen's mod [Fakepixel] v5.0 Config");
+            p.store(fos, "McQueen's mod [Fakepixel] v6.0 Config");
         } catch (IOException ignored) {
         } finally {
             if (fos != null) {

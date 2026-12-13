@@ -197,7 +197,7 @@ public class RecipePopupGui extends GuiScreen {
                 List<String> tip = new ArrayList<String>();
                 tip.add(hit.displayName);
                 if (hit.requiredCount > 0) {
-                    tip.add(EnumChatFormatting.GRAY + "Required: " + EnumChatFormatting.YELLOW + "x" + hit.requiredCount);
+                    tip.add(EnumChatFormatting.GRAY + "Required: " + EnumChatFormatting.YELLOW + "x" + RecipeDatabase.formatShortCount(hit.requiredCount));
                 }
                 if (hit.linked != null) {
                     if (!hit.linked.recipes.isEmpty()) tip.add(EnumChatFormatting.AQUA + "L-Click: View Recipe");
@@ -289,7 +289,7 @@ public class RecipePopupGui extends GuiScreen {
 
         int outX = gx + 100;
         int outY = gy + 28;
-        renderItemCentered(current.getIconStack(), outX, outY, 20, rv.outputCount > 1 ? String.valueOf(rv.outputCount) : "");
+        renderItemCentered(current.getIconStack(), outX, outY, 20, rv.outputCount > 1 ? RecipeDatabase.formatShortCount(rv.outputCount) : "");
         slotHits.add(new SlotHit(outX, outY, 20, current.displayName, rv.outputCount, current));
     }
 
@@ -318,7 +318,7 @@ public class RecipePopupGui extends GuiScreen {
         // Textured Golden Forge Arrow + Molten Output Frame
         InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, sx + 12, outY + 5, 164, 184, 22, 16, 256.0F, 256.0F);
         InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, sx + 42, outY, 134, 178, 26, 26, 256.0F, 256.0F);
-        renderItemCentered(current.getIconStack(), sx + 45, outY + 3, 20, rv.outputCount > 1 ? String.valueOf(rv.outputCount) : "");
+        renderItemCentered(current.getIconStack(), sx + 45, outY + 3, 20, rv.outputCount > 1 ? RecipeDatabase.formatShortCount(rv.outputCount) : "");
         slotHits.add(new SlotHit(sx + 45, outY + 3, 20, current.displayName, rv.outputCount, current));
     }
 
@@ -344,7 +344,7 @@ public class RecipePopupGui extends GuiScreen {
         int outY = gy + 30;
         InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, sx + 12, outY + 5, 72, 208, 22, 16, 256.0F, 256.0F);
         InventoryOverlay.drawTex(this.mc, InventoryOverlay.TEX_RECIPE, sx + 42, outY, 134, 208, 26, 26, 256.0F, 256.0F);
-        renderItemCentered(current.getIconStack(), sx + 45, outY + 3, 20, offer.outputCount > 1 ? String.valueOf(offer.outputCount) : "");
+        renderItemCentered(current.getIconStack(), sx + 45, outY + 3, 20, offer.outputCount > 1 ? RecipeDatabase.formatShortCount(offer.outputCount) : "");
         slotHits.add(new SlotHit(sx + 45, outY + 3, 20, current.displayName, offer.outputCount, current));
 
         // 1-Tap Set NPC Waypoint Button (if NPC has X/Y/Z coords!)
@@ -393,7 +393,7 @@ public class RecipePopupGui extends GuiScreen {
             drawRect(x + size - 3, y + 1, x + size - 1, y + 3, 0xFF55FF88);
         }
         ItemStack icon = ing.getIconStack(db);
-        String qty = ing.count > 1 ? String.valueOf(ing.count) : "";
+        String qty = ing.count > 1 ? RecipeDatabase.formatShortCount(ing.count) : "";
         renderItemCentered(icon, x, y, size, qty);
         String name = (linked != null) ? linked.displayName : ing.displayName;
         slotHits.add(new SlotHit(x, y, size, name, ing.count, linked));
@@ -451,12 +451,22 @@ public class RecipePopupGui extends GuiScreen {
         if (stack == null) return;
         int ix = boxX + (boxSize - 16) / 2;
         int iy = boxY + (boxSize - 16) / 2;
+        GlStateManager.pushMatrix();
+        GlStateManager.enableTexture2D();
+        GlStateManager.enableAlpha();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
+        GlStateManager.enableRescaleNormal();
+        GlStateManager.enableDepth();
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
         RenderHelper.enableGUIStandardItemLighting();
         this.itemRender.renderItemAndEffectIntoGUI(stack, ix, iy);
         this.itemRender.renderItemOverlayIntoGUI(this.fontRendererObj, stack, ix, iy, countText);
         RenderHelper.disableStandardItemLighting();
+        GlStateManager.disableRescaleNormal();
         GlStateManager.disableLighting();
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.popMatrix();
     }
 
     @Override

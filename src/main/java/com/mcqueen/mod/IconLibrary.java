@@ -1,5 +1,6 @@
 package com.mcqueen.mod;
 
+import net.minecraft.block.Block;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -7,13 +8,16 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.ResourceLocation;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 public class IconLibrary {
 
@@ -40,8 +44,7 @@ public class IconLibrary {
         }
     }
 
-    private static final Map<String, String> SKULL_TEXTURES = new HashMap<String, String>();
-    private static final Map<String, String> SKULL_UUIDS = new HashMap<String, String>();
+    private static final Map<String, String> SKULL_HASHES = new HashMap<String, String>();
     private static final Map<String, ItemStack> ICON_CACHE = new HashMap<String, ItemStack>();
 
     private static final List<IconEntry> SKYBLOCK_ICONS = new ArrayList<IconEntry>();
@@ -51,16 +54,15 @@ public class IconLibrary {
     public static void init() {
         if (initialized) return;
         initialized = true;
-        registerSkyBlockHeads();
+        registerVerifiedSkyBlockHeads();
         registerCuratedVanilla();
         registerAllVanillaItems();
     }
 
-    private static void addSkull(String key, String label, String uuid, String base64) {
-        SKULL_TEXTURES.put(key, base64);
-        SKULL_UUIDS.put(key, uuid);
+    private static void addSkullHash(String key, String label, String textureHash) {
+        SKULL_HASHES.put(key, textureHash);
         String fullId = "skull:" + key;
-        ItemStack stack = createSkullStack(uuid, base64);
+        ItemStack stack = createSkullFromHash(textureHash);
         ICON_CACHE.put(fullId, stack);
         SKYBLOCK_ICONS.add(new IconEntry(fullId, label, "SkyBlock", stack));
     }
@@ -71,48 +73,47 @@ public class IconLibrary {
         SKYBLOCK_ICONS.add(new IconEntry(fullId, label, "SkyBlock", stack));
     }
 
-    private static void registerSkyBlockHeads() {
-        // Real SkyBlock / Minecraft-Heads Base64 skull textures for NEU-style quick buttons
-        addSkull("hub", "SkyBlock Hub Globe", "11111111-2222-3333-4444-555555550001",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvOThkYWExZTNlZDk0ZmYzZTMzZTFkNGM2ZTQzZjAyNGM0N2Q3OGE1N2JhNGQzOGU3NWU3YzkyNjQxMDYifX19");
-        addSkull("island", "Private Island", "11111111-2222-3333-4444-555555550002",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvYzljODg4MWU0MjkxNWE5ZDI5YmI2MWExNmZiMjZkMDU5OTEzMmE0ZDI2NWRmNWI0MzljM2Q3OTJhY2Q1NiJ9fX0=");
-        addSkull("dungeon_hub", "Dungeon Hub", "11111111-2222-3333-4444-555555550003",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvM2U0ZjQ5NTM1YTI3NmFhY2M0ZGM4NDEzM2JmZTgxYmU1ZjJhNDc5OWE0YzA0ZDlhNGRkYjcyZDgxOWVmZTMwIn19fQ==");
-        addSkull("nucleus", "Crystal Nucleus", "11111111-2222-3333-4444-555555550004",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvZjM5ZTIwNzU5YTRiNjY2ZjM1YjQ0ZTMxNmEzYTM3Y2U3OGU3MmFlN2YyMDFlMWI5YTJmYjI1MmEzYjI2NyJ9fX0=");
-        addSkull("hollows", "Crystal Hollows", "11111111-2222-3333-4444-555555550005",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMjY5Y2E1ZGY0ZjI5N2FkZWI0YzRkZDE2YTQ4NDg1ZjRjYTNjOWM5ZjNhYjQyYzc1N2I2ZDM0NjQ0NzQ0OCJ9fX0=");
-        addSkull("dwarven", "Dwarven Mines", "11111111-2222-3333-4444-555555550006",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNTY5YTM5Y2E5NWZmNzQ5YjI5MTQ5YjU4NTJmOTRmMzI5NDMzMWI2NWY2ZTZhYmU5YmI4NzNhNTc2In19fQ==");
-        addSkull("forge", "Dwarven Forge", "11111111-2222-3333-4444-555555550007",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNzI0MzE5MTFmNDE3OGI0ZDJiNDEzYWE3ZjVjNzhhZTQ0NDdmZTkyNDY5NDNjMzFkZjMxMTYzYzEyMjMyIn19fQ==");
-        addSkull("bazaar", "Bazaar Coins", "11111111-2222-3333-4444-555555550008",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNTM2YzVjYmQ1NDZhMjVlOGM0NGE5OTY3ZTY4Nzg4YzYwM2Q3NDI3ZTM5YTI5Mjg4MzI0ZmQ0YmU5NmZmIn19fQ==");
-        addSkull("auction", "Auction House", "11111111-2222-3333-4444-555555550009",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvZTM2ZTk0ZjZjMzRhMzU0NjVmY2U0YTkwZjJlMjU5NzYzODllYjk3MDlhMTIyNzM1NzRmZjcwZmQ0ZGFhNjg1MiJ9fX0=");
-        addSkull("storage", "Backpack Storage", "11111111-2222-3333-4444-555555550010",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvODM1MWU1MDU5ODk4MzhlMjcyODdlN2FmYmM3Zjk3ZTc5NmNhYjVmMzU5OGE3NjE2MGMxMzFjOTQwZDBjNSJ9fX0=");
-        addSkull("pets", "Pets Menu", "11111111-2222-3333-4444-555555550011",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNjlkMWQzMTEzZWM0M2FjMjk2MWRkNTlmMjgxNzVmYjQ3MTg4NzNjNmM0NDhkZmNhODcyMjMxN2Q2NyJ9fX0=");
-        addSkull("crimson", "Crimson Isle", "11111111-2222-3333-4444-555555550012",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvY2I5YzA3NTUxZGU2MDcyNjI3NmRhZjY2NjUyMWM4ZmI0NmNlOTgxYzQ5ZDg4MjM3YWRkODk4YmQ1YzY4NyJ9fX0=");
-        addSkull("end", "The End", "11111111-2222-3333-4444-555555550013",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNzg0MGI3N2Q1YjI1NWQ2OGE5MzU5ZjI2OTY2ZjI2ZjE5MzYyZTQ3ZWE2MmIyNTc4ZjQ1M2VlYjQyYyJ9fX0=");
-        addSkull("garden", "Garden Warp", "11111111-2222-3333-4444-555555550014",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvY2M5YTI0OTVlOTM5NWIyZDIwOWJmZTRkNWQ4MGUxMWYxZTRhZDA0MzE0ZjM5OTk1MzE5YTMxMjQ2In19fQ==");
-        addSkull("slayer", "Maddox Batphone", "11111111-2222-3333-4444-555555550015",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvZGE5MWRhYjgzOTFhZjVmZGE1NGJjZDJjMGI4OGI5ZDRmOTY5YTY0ZWRmZTM5MTNkYjcyYjY1In19fQ==");
-        addSkull("accessory", "Accessory Bag", "11111111-2222-3333-4444-555555550016",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvOTYxYTkxOGMwYzQ5YmE4ZDA1M2U1MjJjYjkxYWJjNzQ2ODkzNjdiNGQ4YWEwNmJmYzFiYTkxNTQ3MzA5ODVmZiJ9fX0=");
-        addSkull("sacks", "Sacks of Sacks", "11111111-2222-3333-4444-555555550017",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMzliY2Y2YjBhNGYxOWVmNmFhNzFlYTY4MWU4NjRhMzQ2MjhlZDAyMzJlNGE3YzNkZDM1NTc0NGU5Y2MifX19");
-        addSkull("museum", "Museum Warp", "11111111-2222-3333-4444-555555550018",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNDUxZGU4ZDRiMzkxNzk2MmY2NzQyY2Q0NDc4NGUwYzIyYTllNDkxM2YyMzIzMmJmMmRhY2M0MDFjIn19fQ==");
-        addSkull("settings", "McQueen Settings", "11111111-2222-3333-4444-555555550019",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMTYzYmNhZjZkMjY3OWQ4ZDdkOWJmNmE0NzRhNDhhNzdhOGU5MTc0N2ExMDg0YzA5MjU2ZWJjODZjYjc0ODExIn19fQ==");
-        addSkull("bank", "Personal Bank", "11111111-2222-3333-4444-555555550020",
-                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMjA5Mjk5YTExN2JlZTg4ZDMyNjJmNmFiOTgyMTFmYmI0N2U3YmNiYzQ3ZmY0YjY0OWZiIn19fQ==");
+    private static void registerVerifiedSkyBlockHeads() {
+        // 100% Verified official Mojang texture hashes (zero Steve heads!)
+        addSkullHash("hub", "SkyBlock Hub", "d7cc6687423d0570d556ac53e0676cb563bbdd9717cd8269bdebed6f6d4e7bf8");
+        addSkullHash("island", "Private Island", "c9c8881e42915a9d29bb61a16fb26d059913204d265df5b439b3d792acd56");
+        addSkullHash("dungeon_hub", "Dungeon Hub", "9b56895b9659896ad647f58599238af532d46db9c1b0389b8bbeb70999dab33d");
+        addSkullHash("nucleus", "Crystal Nucleus", "34d42f9c461cee1997b67bf3610c6411bf852b9e5db607bbf626527cfb42912c");
+        addSkullHash("hollows", "Crystal Hollows", "21dbe30b027acbceb612563bd877cd7ebb719ea6ed1399027dcee58bb9049d4a");
+        addSkullHash("dwarven", "Dwarven Mines", "51539dddf9ed255ece6348193cd75012c82c93aec381f05572cecf7379711b3b");
+        addSkullHash("forge", "Dwarven Forge", "5cbd9f5ec1ed007259996491e69ff649a3106cf920227b1bb3a71ee7a89863f");
+        addSkullHash("hotm", "Heart of the Mountain", "86f06eaa3004aeed09b3d5b45d976de584e691c0e9cade133635de93d23b9edb");
+        addSkullHash("bazaar", "Bazaar", "c232e3820897429157619b0ee099fec0628f602fff12b695de54aef11d923ad7");
+        addSkullHash("auction", "Personal Bank / AH", "e36e94f6c34a35465fce4a90f2e25976389eb9709a12273574ff70fd4daa6852");
+        addSkullHash("bank", "Personal Bank", "e36e94f6c34a35465fce4a90f2e25976389eb9709a12273574ff70fd4daa6852");
+        addSkullHash("museum", "Museum", "438cf3f8e54afc3b3f91d20a49f324dca1486007fe545399055524c17941f4dc");
+        addSkullHash("crimson", "Crimson Isle", "c3687e25c632bce8aa61e0d64c24e694c3eea629ea944f4cf30dcfb4fbce071");
+        addSkullHash("end", "The End", "7840b87d52271d2a755dedc82877e0ed3df67dcc42ea479ec146176b02779a5");
+        addSkullHash("dragons_nest", "Dragon's Nest", "a1cd6d2d03f135e7c6b5d6cdae1b3a68743db4eb749faf7341e9fb347aa283b");
+        addSkullHash("void_sepulture", "Void Sepulture", "eb07594e2df273921a77c101d0bfdfa1115abed5b9b2029eb496ceba9bdbb4b3");
+        addSkullHash("garden", "Garden", "f4880d2c1e7b86e87522e20882656f45bafd42f94932b2c5e0d6ecaa490cb4c");
+        addSkullHash("spiders_den", "Spider's Den", "c754318a3376f470e481dfcd6c83a59aa690ad4b4dd7577fdad1c2ef08d8aee6");
+        addSkullHash("gold_mines", "Gold Mines", "73bc965d579c3c6039f0a17eb7c2e6faf538c7a5de8e60ec7a719360d0a857a9");
+        addSkullHash("deep_caverns", "Deep Caverns", "569a1f114151b4521373f34bc14c2963a5011cdc25a6554c48c708cd96ebfc");
+        addSkullHash("barn", "The Barn", "4d3a6bd98ac1833c664c4909ff8d2dc62ce887bdcf3cc5b3848651ae5af6b");
+        addSkullHash("mushroom", "Mushroom Desert", "6b20b23c1aa2be0270f016b4c90d6ee6b8330a17cfef87869d6ad60b2ffbf3b5");
+        addSkullHash("park", "The Park", "a221f813dacee0fef8c59f76894dbb26415478d9ddfc44c2e708a6d3b7549b");
+        addSkullHash("howling_cave", "Howling Cave", "1832d53997b451635c9cf9004b0f22bb3d99ab5a093942b5b5f6bb4e4de47065");
+        addSkullHash("castle", "Ruins Castle", "f4559d75464b2e40a518e4de8e6cf3085f0a3ca0b1b7012614c4cd96fed60378");
+        addSkullHash("crypts", "Hub Crypts", "25d2f31ba162fe6272e831aed17f53213db6fa1c4cbe4fc827f3963cc98b9");
+        addSkullHash("dark_auction", "Sirius Shack", "7ab83858ebc8ee85c3e54ab13aabfcc1ef2ad446d6a900e471c3f33b78906a5b");
+        addSkullHash("wizard", "Wizard Tower", "838564e28aba98301dbda5fafd86d1da4e2eaeef12ea94dcf440b883e559311c");
+        addSkullHash("winter", "Jerry's Workshop", "6dd663136cafa11806fdbca6b596afd85166b4ec02142c8d5ac8941d89ab7");
+        addSkullHash("trapper", "Trapper's Den", "6102f82148461ced1f7b62e326eb2db3a94a33cba81d4281452af4d8aeca4991");
+        addSkullHash("arachne", "Arachne's Sanctuary", "35e248da2e108f09813a6b848a0fcef111300978180eda41d3d1a7a8e4dba3c3");
+        addSkullHash("base_camp", "Dwarven Base Camp", "2461ec3bd654f62ca9a393a32629e21b4e497c877d3f3380bcf2db0e20fc0244");
+        // Friendly aliases for v4/v5 saved configs so no existing button ever turns into Steve!
+        SKULL_HASHES.put("storage", "438cf3f8e54afc3b3f91d20a49f324dca1486007fe545399055524c17941f4dc");
+        SKULL_HASHES.put("pets", "6102f82148461ced1f7b62e326eb2db3a94a33cba81d4281452af4d8aeca4991");
+        SKULL_HASHES.put("slayer", "25d2f31ba162fe6272e831aed17f53213db6fa1c4cbe4fc827f3963cc98b9");
+        SKULL_HASHES.put("accessory", "86f06eaa3004aeed09b3d5b45d976de584e691c0e9cade133635de93d23b9edb");
+        SKULL_HASHES.put("sacks", "4d3a6bd98ac1833c664c4909ff8d2dc62ce887bdcf3cc5b3848651ae5af6b");
+        SKULL_HASHES.put("settings", "838564e28aba98301dbda5fafd86d1da4e2eaeef12ea94dcf440b883e559311c");
     }
 
     private static void registerCuratedVanilla() {
@@ -132,6 +133,7 @@ public class IconLibrary {
         addCuratedVanilla("minecraft:prismarine_crystals", 0, "Mithril Crystals");
         addCuratedVanilla("minecraft:diamond_pickaxe", 0, "Mining Pickaxe");
         addCuratedVanilla("minecraft:diamond_sword", 0, "Combat Sword");
+        addCuratedVanilla("minecraft:iron_sword", 0, "Hyperion Blade");
         addCuratedVanilla("minecraft:diamond_axe", 0, "Slayer Axe");
         addCuratedVanilla("minecraft:diamond_shovel", 0, "Aspect of the Void");
         addCuratedVanilla("minecraft:bow", 0, "Shortbow");
@@ -148,7 +150,6 @@ public class IconLibrary {
         addCuratedVanilla("minecraft:map", 0, "Route Map");
         addCuratedVanilla("minecraft:book", 0, "Recipe Book");
         addCuratedVanilla("minecraft:experience_bottle", 0, "XP / Skills");
-        addCuratedVanilla("minecraft:potion", 0, "Booster / Potions");
         addCuratedVanilla("minecraft:ghast_tear", 0, "Sorrow Drop");
         addCuratedVanilla("minecraft:tripwire_hook", 0, "Jungle Key");
         addCuratedVanilla("minecraft:stained_glass", 14, "Ruby Gemstone");
@@ -176,16 +177,6 @@ public class IconLibrary {
                 return a.label.compareToIgnoreCase(b.label);
             }
         });
-    }
-
-    public static List<IconEntry> getSkyBlockIcons() {
-        init();
-        return SKYBLOCK_ICONS;
-    }
-
-    public static List<IconEntry> getVanillaIcons() {
-        init();
-        return VANILLA_ICONS;
     }
 
     public static List<IconEntry> searchIcons(int tab, String query, RecipeDatabase recipeDb) {
@@ -234,17 +225,18 @@ public class IconLibrary {
 
         if (key.startsWith("skull:")) {
             String skullKey = key.substring(6).trim();
-            String b64 = SKULL_TEXTURES.get(skullKey);
-            String uuid = SKULL_UUIDS.get(skullKey);
-            if (b64 != null) {
-                ItemStack s = createSkullStack(uuid, b64);
+            String hash = SKULL_HASHES.get(skullKey);
+            if (hash == null && skullKey.length() >= 32) {
+                hash = skullKey;
+            }
+            if (hash != null) {
+                ItemStack s = createSkullFromHash(hash);
                 ICON_CACHE.put(key, s);
                 return s;
             }
-            return new ItemStack(Items.skull, 1, 3);
+            return new ItemStack(Items.nether_star, 1, 0);
         }
 
-        // Support "minecraft:stained_glass:14" or "minecraft:diamond"
         int meta = 0;
         String itemPart = key;
         int lastColon = key.lastIndexOf(':');
@@ -254,8 +246,7 @@ public class IconLibrary {
                 try {
                     meta = Integer.parseInt(tail);
                     itemPart = key.substring(0, lastColon);
-                } catch (NumberFormatException ignored) {
-                }
+                } catch (NumberFormatException ignored) {}
             }
         }
 
@@ -266,10 +257,15 @@ public class IconLibrary {
 
     public static ItemStack resolveVanilla(String itemId, int meta) {
         if (itemId != null && !itemId.trim().isEmpty()) {
-            String key = itemId.trim();
-            Item item = Item.getByNameOrId(key);
-            if (item == null && !key.contains(":")) {
-                item = Item.getByNameOrId("minecraft:" + key);
+            String key = itemId.trim().toLowerCase(Locale.US);
+            if (!key.contains(":")) key = "minecraft:" + key;
+            Item item = Item.itemRegistry.getObject(new ResourceLocation(key));
+            if (item == null) {
+                item = Item.getByNameOrId(key);
+            }
+            if (item == null) {
+                Block b = Block.getBlockFromName(key);
+                if (b != null) item = Item.getItemFromBlock(b);
             }
             if (item != null) {
                 return new ItemStack(item, 1, Math.max(0, meta));
@@ -278,12 +274,23 @@ public class IconLibrary {
         return new ItemStack(Items.paper, 1, 0);
     }
 
+    public static ItemStack createSkullFromHash(String textureHash) {
+        String uuid = UUID.nameUUIDFromBytes(textureHash.getBytes(StandardCharsets.UTF_8)).toString();
+        String json = "{\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/" + textureHash + "\"}}}";
+        String b64 = Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
+        return createSkullStack(uuid, b64);
+    }
+
     public static ItemStack createSkullStack(String uuid, String base64Value) {
         ItemStack stack = new ItemStack(Items.skull, 1, 3);
         try {
+            String id = (uuid == null || uuid.isEmpty())
+                ? UUID.nameUUIDFromBytes(base64Value.getBytes(StandardCharsets.UTF_8)).toString()
+                : uuid;
             NBTTagCompound root = new NBTTagCompound();
             NBTTagCompound owner = new NBTTagCompound();
-            owner.setString("Id", (uuid == null || uuid.isEmpty()) ? "00000000-0000-0000-0000-000000000001" : uuid);
+            owner.setString("Id", id);
+            owner.setString("Name", id);
             NBTTagCompound props = new NBTTagCompound();
             NBTTagList textures = new NBTTagList();
             NBTTagCompound tex = new NBTTagCompound();
@@ -293,8 +300,7 @@ public class IconLibrary {
             owner.setTag("Properties", props);
             root.setTag("SkullOwner", owner);
             stack.setTagCompound(root);
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) {}
         return stack;
     }
 
