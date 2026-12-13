@@ -1,0 +1,15 @@
+{
+  "required": false,
+  "minVersion": "0.7",
+  "package": "com.mcqueen.mod.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "client": [
+    "MixinItemStack",
+    "MixinItemArmor",
+    "MixinRenderItem",
+    "MixinInventoryEffectRenderer"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
