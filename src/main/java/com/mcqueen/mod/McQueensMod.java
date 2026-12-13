@@ -28,7 +28,7 @@ public class McQueensMod {
 
     public static final String MODID = "mcqueensmod";
     public static final String NAME = "McQueen's mod [Fakepixel]";
-    public static final String VERSION = "5.0";
+    public static final String VERSION = "6.0";
 
     public static class NpcWaypoint {
         public final String name;
@@ -91,7 +91,7 @@ public class McQueensMod {
         recipeDb = new RecipeDatabase();
         inventoryOverlay = new InventoryOverlay(config, recipeDb);
         slotLockManager = new SlotLockManager(config);
-        itemCustomizer = new ItemCustomizer(config);
+        itemCustomizer = new ItemCustomizer(config, recipeDb);
         beaconRenderer = new BeaconRenderer(config, crystalState, tracker, utilities, routeManager);
         hudRenderer = new HudRenderer(config, crystalState, tracker, utilities, routeManager, recipeDb);
 
@@ -124,7 +124,7 @@ public class McQueensMod {
         } else if (openCustomizerNextTick) {
             openCustomizerNextTick = false;
             ItemStack held = (mc.thePlayer != null) ? mc.thePlayer.getHeldItem() : null;
-            mc.displayGuiScreen(new ItemCustomizer.CustomizerGui(null, config, held));
+            mc.displayGuiScreen(new ItemCustomizer.CustomizerGui(null, config, recipeDb, held));
         } else if (pendingRecipeToOpen != null) {
             RecipeDatabase.RecipeEntry target = pendingRecipeToOpen;
             boolean uses = pendingRecipeUsesMode;

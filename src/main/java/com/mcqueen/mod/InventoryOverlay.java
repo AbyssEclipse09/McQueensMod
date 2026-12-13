@@ -10,6 +10,7 @@ import net.minecraft.client.gui.inventory.GuiInventory;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.entity.RenderItem;
+import net.minecraft.inventory.ContainerChest;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
@@ -106,20 +107,52 @@ public class InventoryOverlay {
         recipePage = 0;
     }
 
+    /**
+     * Detects full-screen custom Storage overlays (such as NotEnoughFakepixel Storage GUI)
+     * so our bottom toolbar and slot-lock frames never draw on top of custom storage grids.
+     */
+    public static boolean isCustomStorageOverlay(GuiContainer gui) {
+        if (gui == null || (gui instanceof GuiInventory)) return false;
+        String cls = gui.getClass().getName().toLowerCase(Locale.US);
+        if (cls.contains("storage")) return true;
+        if (gui instanceof GuiChest && gui.inventorySlots instanceof ContainerChest) {
+            try {
+                String title = CrystalState.stripClean(
+                        ((ContainerChest) gui.inventorySlots).getLowerChestInventory().getDisplayName().getUnformattedText()
+                );
+                if (title.equals("storage") || title.startsWith("ender chest (") || title.contains("backpack (slot")) {
+                    int[] b = getContainerBounds(gui);
+                    // Only treat as custom full-screen overlay when a mod has hijacked standard chest layout
+                    if (b[2] > 210 || b[3] > 230 || (b[1] + b[3] > gui.height - 20)) {
+                        return true;
+                    }
+                    // Also check if NotEnoughFakepixel is loaded and screen is Storage/Ender Chest/Backpack
+                    if (net.minecraftforge.fml.common.Loader.isModLoaded("notenoughfakepixel")) {
+                        return true;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
     private boolean supportsQuickButtons(GuiContainer gui) {
         if (!config.enabled || !config.invButtonsEnabled) return false;
         if (gui instanceof GuiInventory) return true;
+        if (isCustomStorageOverlay(gui)) return false;
         return config.invButtonsInChests && (gui instanceof GuiChest);
     }
 
     private boolean supportsRecipePanel(GuiContainer gui) {
         if (!config.enabled || !config.recipePanelEnabled) return false;
         if (gui instanceof GuiInventory) return true;
+        if (isCustomStorageOverlay(gui)) return false;
         return config.recipePanelInChests && (gui instanceof GuiChest);
     }
 
     private boolean supportsBottomToolbar(GuiContainer gui) {
         if (!config.enabled || !config.toolbarEnabled) return false;
+        if (isCustomStorageOverlay(gui)) return false;
         return (gui instanceof GuiInventory) || (gui instanceof GuiChest);
     }
 
@@ -746,15 +779,32 @@ public class InventoryOverlay {
         RenderItem ri = mc.getRenderItem();
         if (ri == null) return;
         GlStateManager.pushMatrix();
-        RenderHelper.enableGUIStandardItemLighting();
+        GlStateManager.enableTexture2D();
+        GlStateManager.enableAlpha();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+        GlStateManager.enableRescaleNormal();
         GlStateManager.enableDepth();
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        RenderHelper.enableGUIStandardItemLighting();
         ri.zLevel = 120.0F;
         ri.renderItemAndEffectIntoGUI(stack, x, y);
         ri.zLevel = 0.0F;
         RenderHelper.disableStandardItemLighting();
+        GlStateManager.disableRescaleNormal();
         GlStateManager.disableLighting();
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
         GlStateManager.popMatrix();
+    }
+
+    public static void recenterGuiLeft(GuiContainer gui) {
+        initReflection();
+        try {
+            if (fGuiLeft != null && fXSize != null) {
+                int xSize = fXSize.getInt(gui);
+                fGuiLeft.setInt(gui, (gui.width - xSize) / 2);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static void drawCenteredTrimmed(FontRenderer fr, String text, int cx, int y, int maxW, int color) {

@@ -42,30 +42,7 @@ public class HudRenderer {
         this.recipeDb = recipeDb;
     }
 
-    // Render customized Glint / Dye visuals directly on the Hotbar slots (safe client-side clone)
-    @SubscribeEvent
-    public void onRenderHotbarPost(RenderGameOverlayEvent.Post event) {
-        if (event.type != RenderGameOverlayEvent.ElementType.HOTBAR) return;
-        if (!config.enabled || !config.customizerEnabled || config.customItems.isEmpty()) return;
 
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc.thePlayer == null) return;
-
-        ScaledResolution sr = event.resolution;
-        int centerX = sr.getScaledWidth() / 2;
-        int slotY = sr.getScaledHeight() - 19;
-
-        for (int i = 0; i < 9; i++) {
-            ItemStack st = mc.thePlayer.inventory.mainInventory[i];
-            if (st == null) continue;
-            String key = ItemCustomizer.getItemKey(st);
-            if (key == null) continue;
-            McQueenConfig.CustomItemData data = config.customItems.get(key);
-            if (data == null) continue;
-            int slotX = centerX - 90 + i * 20 + 2;
-            ItemCustomizer.renderCustomSlotVisual(mc, st, data, slotX, slotY, false);
-        }
-    }
 
     @SubscribeEvent
     public void onRenderOverlay(RenderGameOverlayEvent.Text event) {

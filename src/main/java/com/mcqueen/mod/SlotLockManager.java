@@ -89,7 +89,7 @@ public class SlotLockManager {
         if (!config.enabled || !config.slotLockEnabled) return;
         if (!(event.gui instanceof GuiContainer)) return;
         GuiContainer gui = (GuiContainer) event.gui;
-        if (!(gui instanceof GuiInventory) && !config.slotLockInMenus) return;
+        if (!(gui instanceof GuiInventory) && (!config.slotLockInMenus || InventoryOverlay.isCustomStorageOverlay(gui))) return;
 
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null || gui.inventorySlots == null) return;
@@ -242,7 +242,7 @@ public class SlotLockManager {
         if (btn != 0 && btn != 1 && btn != 2) return;
 
         GuiContainer gui = (GuiContainer) event.gui;
-        if (!(gui instanceof GuiInventory) && !config.slotLockInMenus) return;
+        if (!(gui instanceof GuiInventory) && (!config.slotLockInMenus || InventoryOverlay.isCustomStorageOverlay(gui))) return;
 
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null || gui.inventorySlots == null) return;

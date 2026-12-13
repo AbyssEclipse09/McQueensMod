@@ -161,6 +161,9 @@ public class McQueenGui extends GuiScreen {
                 new ClickAction() { public void run() { config.chatCoordsEnabled = !config.chatCoordsEnabled; config.save(); } });
 
         // --- TAB 6: Inventory Buttons ---
+        addToggle(6, "Hide Left Potion Effects", "Remove vanilla Night Vision/Speed boxes in inventory",
+                new BoolGetter() { public boolean get() { return config.hidePotionEffects; } },
+                new ClickAction() { public void run() { config.hidePotionEffects = !config.hidePotionEffects; config.save(); } });
         addToggle(6, "Inventory Quick Buttons", "Show textured NEU icons around/inside inventory",
                 new BoolGetter() { public boolean get() { return config.invButtonsEnabled; } },
                 new ClickAction() { public void run() { config.invButtonsEnabled = !config.invButtonsEnabled; config.save(); } });
@@ -240,7 +243,7 @@ public class McQueenGui extends GuiScreen {
                 new ClickAction() {
                     public void run() {
                         ItemStack held = (mc.thePlayer != null) ? mc.thePlayer.getHeldItem() : null;
-                        mc.displayGuiScreen(new ItemCustomizer.CustomizerGui(McQueenGui.this, config, held));
+                        mc.displayGuiScreen(new ItemCustomizer.CustomizerGui(McQueenGui.this, config, recipeDb, held));
                     }
                 });
         addCycle(9, "Reset All Custom Items", "Restore all customized items to defaults",
@@ -333,7 +336,7 @@ public class McQueenGui extends GuiScreen {
         drawRect(panelX + 3, panelY + 3, panelX + panelW - 3, panelY + 24, 0xFF212128);
         drawRect(panelX + 3, panelY + 24, panelX + panelW - 3, panelY + 25, 0xFF34343E);
         this.drawCenteredString(this.fontRendererObj,
-                EnumChatFormatting.GRAY + "McQueen's mod [Fakepixel] " + EnumChatFormatting.AQUA + "v5.0",
+                EnumChatFormatting.GRAY + "McQueen's mod [Fakepixel] " + EnumChatFormatting.AQUA + "v6.0",
                 panelX + sideW + (panelW - sideW) / 2 - 42, panelY + 9, 0xCCCCCC);
 
         int searchW = Math.min(118, Math.max(72, panelW - 230));

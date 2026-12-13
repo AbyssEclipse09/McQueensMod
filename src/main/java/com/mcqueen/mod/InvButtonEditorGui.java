@@ -8,6 +8,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -182,6 +183,9 @@ public class InvButtonEditorGui extends GuiScreen {
     }
 
     private void drawEditModal(int mouseX, int mouseY) {
+        GlStateManager.pushMatrix();
+        GlStateManager.clear(GL11.GL_DEPTH_BUFFER_BIT);
+        GlStateManager.translate(0.0F, 0.0F, 260.0F);
         drawRect(0, 0, this.width, this.height, 0x99000000);
         McQueenConfig.InvButton btn = config.invButtons.get(selectedIndex);
         int mx = (this.width - 236) / 2;
@@ -207,9 +211,13 @@ public class InvButtonEditorGui extends GuiScreen {
 
         drawFlatBtn(mx + 12, my + 140, 102, 18, EnumChatFormatting.GREEN + "Save", 0xFF1F4D34, mouseX, mouseY);
         drawFlatBtn(mx + 122, my + 140, 102, 18, "Cancel", 0xFF2B2B36, mouseX, mouseY);
+        GlStateManager.popMatrix();
     }
 
     private void drawIconPickerModal(int mouseX, int mouseY) {
+        GlStateManager.pushMatrix();
+        GlStateManager.clear(GL11.GL_DEPTH_BUFFER_BIT);
+        GlStateManager.translate(0.0F, 0.0F, 260.0F);
         drawRect(0, 0, this.width, this.height, 0xAA000000);
         int pw = Math.min(286, this.width - 20);
         int ph = Math.min(204, this.height - 20);
@@ -270,6 +278,7 @@ public class InvButtonEditorGui extends GuiScreen {
         String centerTxt = hoveredLabel != null ? (EnumChatFormatting.AQUA + hoveredLabel)
                 : (EnumChatFormatting.GRAY + "Page " + (iconPickerPage + 1) + "/" + totalPages);
         this.drawCenteredString(this.fontRendererObj, centerTxt, px + pw / 2, fy + 3, 0xFFFFFF);
+        GlStateManager.popMatrix();
     }
 
     @Override
@@ -518,11 +527,21 @@ public class InvButtonEditorGui extends GuiScreen {
 
     private void renderItem(ItemStack stack, int x, int y) {
         if (stack == null) return;
+        GlStateManager.pushMatrix();
+        GlStateManager.enableTexture2D();
+        GlStateManager.enableAlpha();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
+        GlStateManager.enableRescaleNormal();
+        GlStateManager.enableDepth();
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
         RenderHelper.enableGUIStandardItemLighting();
         this.itemRender.renderItemAndEffectIntoGUI(stack, x, y);
         RenderHelper.disableStandardItemLighting();
+        GlStateManager.disableRescaleNormal();
         GlStateManager.disableLighting();
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.popMatrix();
     }
 
     private static int snapCoord(int val, int invSpan) {
