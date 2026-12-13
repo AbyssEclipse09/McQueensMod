@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.mcqueen.mod"
-version = "5.0"
+version = "6.0"
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(8))
@@ -16,17 +16,20 @@ java {
 loom {
     forge {
         pack200Provider.set(dev.architectury.pack200.java.Pack200Adapter())
+        mixinConfig("mixins.mcqueensmod.json")
     }
 }
 
 repositories {
     mavenCentral()
+    maven("https://repo.spongepowered.org/maven/")
 }
 
 dependencies {
     minecraft("com.mojang:minecraft:1.8.9")
     mappings("de.oceanlabs.mcp:mcp_stable:22-1.8.9")
     forge("net.minecraftforge:forge:1.8.9-11.15.1.2318-1.8.9")
+    compileOnly("org.spongepowered:mixin:0.7.11-SNAPSHOT")
 }
 
 tasks.withType<JavaCompile> {
@@ -39,7 +42,9 @@ tasks.jar {
     destinationDirectory.set(layout.buildDirectory.dir("badjars"))
     manifest.attributes(
         "FMLCorePluginContainsFMLMod" to "true",
-        "ForceLoadAsMod" to "true"
+        "ForceLoadAsMod" to "true",
+        "TweakClass" to "org.spongepowered.asm.launch.MixinTweaker",
+        "MixinConfigs" to "mixins.mcqueensmod.json"
     )
 }
 
